@@ -335,7 +335,7 @@ export default function HomeTab(props: any) {
         <section className="animate-in slide-in-from-bottom-4 duration-500 ease-out mt-4">
           <div className="flex items-center justify-between mb-3">
             <h2 className="font-black text-lg text-slate-800 dark:text-white flex items-center gap-2 tracking-tight">
-              <Bell className="w-5 h-5 text-blue-500" /> คิวถัดไป ({previewQueue.length})
+              <Bell className="w-5 h-5 text-blue-500" /> คิวถัดไปอาจมีการเปลี่ยนแปลงตามความเหมาะสม ({previewQueue.length}) คิว
             </h2>
             {swapSource && (
                 <span className="text-[10px] font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full animate-pulse border border-amber-200">
