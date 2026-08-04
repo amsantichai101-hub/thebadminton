@@ -296,14 +296,22 @@ export default function HomeTab(props: any) {
                             <button 
                               onClick={() => handleAction(`start-${cn}`, async () => await startGame(cn))} 
                               disabled={loadingId === `start-${cn}`}
-                              className={`flex-1 py-2 text-white text-[11px] font-black rounded-lg shadow-sm ${loadingId === `start-${cn}` ? 'bg-indigo-400 opacity-75' : 'bg-indigo-600 active:scale-95'}`}
+                              /* 
+                                1. เปลี่ยนสัดส่วนจาก flex-1 เป็น flex-[0.4] (ให้แคบลง)
+                                2. เปลี่ยนสีพื้นหลังเป็นเทาอ่อน (bg-slate-200) และตัวอักษรสีเทาเข้ม (text-slate-600)
+                              */
+                              className={`flex-[0.4] py-2 text-[11px] font-black rounded-lg shadow-sm transition-all ${loadingId === `start-${cn}` ? 'bg-slate-100 text-slate-400 opacity-75' : 'bg-slate-200 text-slate-600 hover:bg-slate-300 active:scale-95'}`}
                             >
                               {loadingId === `start-${cn}` ? 'รอ...' : 'เริ่มจับเวลา'}
                             </button>
                           )}
                           <button 
                             onClick={() => handleSmoothFinish(cn)} 
-                            className="flex-[0.4] py-2 bg-slate-800 text-white text-[11px] font-black rounded-lg shadow-sm active:scale-95 flex justify-center items-center gap-1"
+                            /* 
+                              1. เปลี่ยนสัดส่วนจาก flex-[0.4] เป็น flex-1 (ให้กว้างและเด่นขึ้น)
+                              2. เปลี่ยนสีเป็นสีแดง (bg-red-500 hover:bg-red-600)
+                            */
+                            className="flex-1 py-2 bg-red-500 hover:bg-red-600 text-white text-[11px] font-black rounded-lg shadow-sm transition-all active:scale-95 flex justify-center items-center gap-1.5"
                           >
                             <Check className="w-3.5 h-3.5" /> จบ
                           </button>
@@ -330,9 +338,9 @@ export default function HomeTab(props: any) {
               <Bell className="w-5 h-5 text-blue-500" /> คิวถัดไป ({previewQueue.length})
             </h2>
             {swapSource && (
-               <span className="text-[10px] font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full animate-pulse border border-amber-200">
-                 แตะเพื่อสลับ
-               </span>
+                <span className="text-[10px] font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full animate-pulse border border-amber-200">
+                  แตะเพื่อสลับ
+                </span>
             )}
           </div>
 
@@ -353,11 +361,31 @@ export default function HomeTab(props: any) {
                   </span>
                 </div>
 
+                {/* 🟢 ส่วนที่เพิ่มใหม่: แทรก UI แจ้งเตือนคู่ซ้ำตรงนี้ 🟢 */}
+                {m.isDuplicate && (
+                  <div className="bg-amber-100/90 border-b border-amber-200 px-3 py-1.5 flex flex-col gap-0.5">
+                    <span className="text-[11px] font-black text-amber-900 flex items-center gap-1">
+                      ⚠️ คู่นี้จัดซ้ำประวัติเดิม!
+                    </span>
+                    {m.reasons && m.reasons.length > 0 && (
+                      <span className="text-[10px] font-bold text-amber-700 leading-tight">
+                        เหตุผล: {m.reasons.join(', ')}
+                      </span>
+                    )}
+                    {admin && !m.isManual && (
+                      <span className="text-[9px] text-amber-600/80 mt-0.5 font-bold">
+                        💡 กดยืนยันเพื่อเล่นต่อ, แตะชื่อเพื่อสลับ, หรือกดสุ่มใหม่
+                      </span>
+                    )}
+                  </div>
+                )}
+                {/* 🟢 สิ้นสุดส่วนที่เพิ่มใหม่ 🟢 */}
+
                 <div className="p-2 sm:p-2.5">
                   <div className="space-y-0.5 relative">
                     
                     <div className="flex flex-col gap-1.5 relative">
-                      {/* 🌟 ป้าย VS คั่นกลาง */}
+                      {/* ป้าย VS คั่นกลาง */}
                       <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-20">
                         <div className="bg-slate-800 dark:bg-slate-700 text-white text-[10px] font-black italic px-2.5 py-0.5 rounded-full shadow-md border-[2px] border-white dark:border-slate-800">
                           VS
@@ -417,26 +445,36 @@ export default function HomeTab(props: any) {
                   {admin && (
                     <div className="flex gap-2 pt-2">
                       {!m.isManual ? (
-                        <button 
-                          onClick={() => handleAction(`lock-${m.matchId}`, async () => await lockQueue(m))} 
-                          disabled={loadingId === `lock-${m.matchId}`}
-                          className={`flex-1 py-2 text-white text-[11px] font-black rounded-lg shadow-sm ${loadingId === `lock-${m.matchId}` ? 'bg-blue-400 opacity-75' : 'bg-blue-600 active:scale-95'}`}
-                        >
-                          ยืนยันผล
-                        </button>
+                        <>
+                          <button 
+                            onClick={() => handleAction(`lock-${m.matchId}`, async () => await lockQueue(m))} 
+                            disabled={loadingId === `lock-${m.matchId}`}
+                            className={`flex-1 py-2 text-white text-[11px] font-black rounded-lg shadow-sm transition-all ${loadingId === `lock-${m.matchId}` ? 'bg-blue-400 opacity-75' : 'bg-blue-600 active:scale-95'}`}
+                          >
+                            ยืนยันผล
+                          </button>
+                          {/* 🟢 ส่วนที่เพิ่มใหม่: ปุ่มข้ามคิว / สุ่มใหม่ 🟢 */}
+                          <button 
+                            onClick={() => handleAction(`reshuffle-${m.matchId}`, async () => await triggerReshuffle(m))} // ✅ เปลี่ยนเป็นส่ง m (Object) เข้าไปทั้งก้อน
+                            disabled={loadingId === `reshuffle-${m.matchId}`}
+                            className={`flex-[0.5] py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-[11px] font-black rounded-lg shadow-sm transition-all active:scale-95 flex items-center justify-center gap-1 ${loadingId === `reshuffle-${m.matchId}` ? 'opacity-75' : ''}`}
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" /> สุ่มใหม่
+                          </button>
+                        </>
                       ) : (
                         <>
                           <button 
                             onClick={() => handleAction(`send-${m.matchId}`, async () => await confirmSpecificMatch(m, m.courtName))} 
                             disabled={isSending}
-                            className={`flex-1 py-2 text-white text-[11px] font-black rounded-lg shadow-sm ${isSending ? 'bg-emerald-400 opacity-75' : 'bg-emerald-600 active:scale-95'}`}
+                            className={`flex-1 py-2 text-white text-[11px] font-black rounded-lg shadow-sm transition-all ${isSending ? 'bg-emerald-400 opacity-75' : 'bg-emerald-600 active:scale-95'}`}
                           >
                             ส่งลงสนาม
                           </button>
                           <button 
                             onClick={() => handleAction(`cancel-${m.matchId}`, async () => await cancelManualMatch(m))} 
                             disabled={loadingId === `cancel-${m.matchId}`}
-                            className="px-3 py-2 bg-red-50 text-red-600 rounded-lg shadow-sm active:scale-95"
+                            className="px-3 py-2 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg shadow-sm active:scale-95 transition-all"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>

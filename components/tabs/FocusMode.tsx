@@ -220,24 +220,32 @@ export default function FocusMode(props: any) {
                              
                              {/* Admin Controls (Compact) */}
                              {admin && (
-                               <div className="flex gap-2 mt-auto pt-1">
-                                 {!started && (
+                                <div className="flex gap-2 pt-2">
+                                  {!started && (
+                                    <button 
+                                      onClick={() => handleAction(`start-${cn}`, async () => await startGame(cn))} 
+                                      disabled={loadingId === `start-${cn}`}
+                                      /* 
+                                        1. เปลี่ยนสัดส่วนจาก flex-1 เป็น flex-[0.4] (ให้แคบลง)
+                                        2. เปลี่ยนสีพื้นหลังเป็นเทาอ่อน (bg-slate-200) และตัวอักษรสีเทาเข้ม (text-slate-600)
+                                      */
+                                      className={`flex-[0.4] py-2 text-[11px] font-black rounded-lg shadow-sm transition-all ${loadingId === `start-${cn}` ? 'bg-slate-100 text-slate-400 opacity-75' : 'bg-slate-200 text-slate-600 hover:bg-slate-300 active:scale-95'}`}
+                                    >
+                                      {loadingId === `start-${cn}` ? 'รอ...' : 'เริ่มจับเวลา'}
+                                    </button>
+                                  )}
                                   <button 
-                                    onClick={() => handleAction(`start-${cn}`, async () => await startGame(cn))}
-                                    disabled={loadingId === `start-${cn}`}
-                                    className={`flex-1 py-1.5 sm:py-2 text-white text-xs font-black rounded-xl shadow-sm ${loadingId === `start-${cn}` ? 'bg-indigo-400' : 'bg-indigo-600 hover:bg-indigo-700 active:scale-95'}`}
+                                    onClick={() => handleSmoothFinish(cn)} 
+                                    /* 
+                                      1. เปลี่ยนสัดส่วนจาก flex-[0.4] เป็น flex-1 (ให้กว้างและเด่นขึ้น)
+                                      2. เปลี่ยนสีเป็นสีแดง (bg-red-500 hover:bg-red-600)
+                                    */
+                                    className="flex-1 py-2 bg-red-500 hover:bg-red-600 text-white text-[11px] font-black rounded-lg shadow-sm transition-all active:scale-95 flex justify-center items-center gap-1.5"
                                   >
-                                    {loadingId === `start-${cn}` ? 'รอ...' : 'เริ่มเวลา'}
+                                    <Check className="w-3.5 h-3.5" /> จบ
                                   </button>
-                                 )}
-                                 <button 
-                                  onClick={() => handleSmoothFinish(cn)}
-                                  className="flex-[0.4] py-1.5 sm:py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-black rounded-xl shadow-sm active:scale-95 flex items-center justify-center gap-1"
-                                 >
-                                  <Check className="w-3.5 h-3.5" /> จบ
-                                 </button>
-                               </div>
-                             )}
+                                </div>
+                              )}
                           </div>
                        ) 
                        /* 3. EMPTY STATE */
@@ -271,6 +279,11 @@ export default function FocusMode(props: any) {
                            {m.isManual ? 'ยืนยันแล้ว' : 'รออัตโนมัติ'}
                          </span>
                        </div>
+                       {m.isDuplicate && (
+                          <div className="bg-amber-100 dark:bg-amber-900/40 border border-amber-200 dark:border-amber-700/50 text-amber-800 dark:text-amber-400 text-[9px] font-black px-2 py-1 mb-1.5 mx-1 rounded text-center leading-tight">
+                            ⚠️ ซ้ำ: {m.reasons?.join(', ')}
+                          </div>
+                        )}
                        <div className="flex flex-col gap-1.5 relative">
                           <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-20">
                             <span className="bg-slate-700 text-white text-[9px] font-black italic px-2 py-0.5 rounded-full border border-white dark:border-slate-700 shadow-sm">VS</span>

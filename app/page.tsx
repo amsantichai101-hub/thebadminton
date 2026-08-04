@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react'
 import Swal from 'sweetalert2'
 import type { AppState, WaitingPlayer as Player } from '@/lib/types'
-import { balanceTeams, extractBestMatch, MatchHistory } from '@/utils/matchmaking'
+import { balanceTeams, extractBestMatch, MatchHistory,getDuplicateReasons } from '@/utils/matchmaking'
 import { supabase } from '@/lib/supabaseClient'
 import {
   Home as HomeIcon,
@@ -235,9 +235,26 @@ export default function Home() {
           ...m, isManual: false, matchNumber: m.matchNumber ?? (idx + 1), matchId: `auto-${idx}`
         }));
         
-    return [...manualQueue, ...autoQueue];
-  }, [manualPreviews, activeWaiting, pausedIds, matchMode, matchHistory, globalPreview]);
+    const combinedQueue = [...manualQueue, ...autoQueue];
 
+
+
+    // 🟢 แทรกการตรวจจับและแนบเหตุผลการซ้ำก่อนส่งไปแสดงผลที่หน้าจอ
+    return combinedQueue.map((m: any) => {
+      // ตรวจสอบความปลอดภัยว่ามีข้อมูลทีมครบถ้วน
+      if (m.teams && m.teams[0] && m.teams[1]) {
+        // ใช้ getDuplicateReasons เพื่อเช็คกับประวัติที่มี
+        const reasons = getDuplicateReasons(m.teams[0], m.teams[1], matchHistory);
+        return {
+          ...m,
+          isDuplicate: reasons.length > 0,
+          reasons: reasons
+        };
+      }
+      return m;
+    });
+  }, [manualPreviews, activeWaiting, pausedIds, matchMode, matchHistory, globalPreview]);
+  
   useEffect(() => {
     if (!myProfile || !state || !enableNotifyRef.current) return;
 
@@ -1086,49 +1103,85 @@ export default function Home() {
     setIsGlobalProcessing(true);
     try {
       const precedingMatches = previewQueue.slice(0, targetIndex);
-      const existingManualIds = new Set(manualPreviews.map(m => m.matchId));
+      const existingManualIds = new Set(manualPreviews.map((m: any) => m.matchId));
+      
+      // 🌟 1. สร้าง Set ไว้เก็บ ID คนที่โดนตรึงคิวไปแล้ว (เพื่อเอาไว้กรองออกทีหลัง)
+      const pinnedPlayerIds = new Set<string>();
 
+      // 2. ตรึง (Pin) คิวก่อนหน้าที่ไม่ได้ถูกกดสุ่มใหม่
       for (let i = 0; i < precedingMatches.length; i++) {
         const m = precedingMatches[i];
+        
+        // เก็บ ID ทุกคนที่อยู่ในคิวก่อนหน้า
+        m.teams.flat().forEach((p: any) => pinnedPlayerIds.add(String(p.id)));
+
         if (!existingManualIds.has(m.matchId)) {
-          // 🌟 สร้าง Unique ID ให้คิวก่อนหน้า
           const timeOffset = Date.now() - 10000 + i; 
           const newMatchId = `U-pinned-${timeOffset}-${Math.floor(Math.random() * 10000)}`; 
           await fetch('/api/manual-queue', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ court_name: newMatchId, p1_id: m.teams[0][0].id, p2_id: m.teams[0][1].id, p3_id: m.teams[1][0].id, p4_id: m.teams[1][1].id })
+            body: JSON.stringify({ 
+              court_name: newMatchId, 
+              p1_id: m.teams[0][0].id, 
+              p2_id: m.teams[0][1].id, 
+              p3_id: m.teams[1][0].id, 
+              p4_id: m.teams[1][1].id 
+            })
           });
         }
       }
 
-      const availableWaiters = activeWaiting.filter(p => !manualPreviews.flatMap(m => m.teams.flat().map((x:any)=>String(x.id))).includes(String(p.id)));
+      // 🌟 3. ดึงรายชื่อคนที่ว่างอยู่ โดยตัดคนที่เพิ่งถูกตรึงไปในข้อ 2. ออกให้หมด!
+      const availableWaiters = activeWaiting.filter((p: any) => !pinnedPlayerIds.has(String(p.id)));
 
+      // 4. เช็คจำนวนคนและแจ้งเตือนแอดมิน
       if (availableWaiters.length < 4) {
-         Toast.fire({ title: '⚠️ คิวรอว่างไม่พอ 4 คน สำหรับสุ่มใหม่' });
-         return;
+        Toast.fire({ icon: 'error', title: '⚠️ คิวรอว่างไม่พอ 4 คน ไม่สามารถสุ่มใหม่ได้' });
+        return;
+      }
+      
+      if (availableWaiters.length === 4) {
+        Toast.fire({ icon: 'info', title: 'ℹ️ มีคนรอคิวแค่ 4 คน การสุ่มใหม่อาจได้กลุ่มเดิม (รอคนเพิ่มดีกว่า)' });
       }
 
+      // 5. สุ่มลำดับใหม่และจัดคู่ (ตอนนี้ไม่มีชื่อซ้ำแน่นอน เพราะคนที่เล่นไปแล้วโดนตัดทิ้งแล้ว)
       const shuffled = [...availableWaiters].sort(() => 0.5 - Math.random());
       let bestMatch = extractBestMatch(shuffled, matchHistory) || { teams: [[shuffled[0], shuffled[1]], [shuffled[2], shuffled[3]]] };
 
-      // 🌟 สร้าง Unique ID ให้คิวที่ถูกสุ่มใหม่
+      // 6. สร้าง Unique ID ให้คิวที่ถูกสุ่มใหม่
       const baseTime = matchData.matchId.startsWith('auto-') ? Date.now() : extractTimeFromId(matchData.matchId);
       const newReshuffledId = `U-reshuffle-${baseTime}-${Math.floor(Math.random() * 10000)}`;
 
+      // 7. ลบคิวเดิมออกจากระบบ (ถ้าเคยเป็น manual-queue)
       const deleteId = matchData.dbId || matchData.matchId;
       if (deleteId && !matchData.matchId.startsWith('auto-')) {
-        await fetch('/api/manual-queue', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: matchData.dbId, court_name: matchData.matchId }) }).catch(()=>null);
+        await fetch('/api/manual-queue', { 
+          method: 'DELETE', 
+          headers: { 'Content-Type': 'application/json' }, 
+          body: JSON.stringify({ id: matchData.dbId, court_name: matchData.matchId }) 
+        }).catch(()=>null);
       }
 
+      // 8. บันทึกคิวใหม่ลง Database
       await fetch('/api/manual-queue', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ court_name: newReshuffledId, p1_id: bestMatch.teams[0][0].id, p2_id: bestMatch.teams[0][1].id, p3_id: bestMatch.teams[1][0].id, p4_id: bestMatch.teams[1][1].id })
+        body: JSON.stringify({ 
+          court_name: newReshuffledId, 
+          p1_id: bestMatch.teams[0][0].id, 
+          p2_id: bestMatch.teams[0][1].id, 
+          p3_id: bestMatch.teams[1][0].id, 
+          p4_id: bestMatch.teams[1][1].id 
+        })
       });
 
       await refresh(false);
-      Toast.fire({ title: '✅ สุ่มคิวใหม่แล้ว (รอยืนยัน)' });
+      
+      // แจ้งเตือนความสำเร็จ (ถ้าคน > 4)
+      if (availableWaiters.length > 4) {
+        Toast.fire({ icon: 'success', title: '✅ สุ่มคิวใหม่และเลื่อนลำดับแล้ว (รอยืนยัน)' });
+      }
     } finally {
       setIsGlobalProcessing(false);
     }
