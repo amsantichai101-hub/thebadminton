@@ -220,22 +220,52 @@ export default function Home() {
     return matches;
   }
 
-  // 🌟 ดึงข้อมูลคิวพรีวิวจากตารางกลาง (ซิงค์ตรงกันทั้ง Admin และ User)
   const previewQueue = useMemo(() => {
     if (!globalPreview) return [];
-    return manualPreviews.map((m: any, idx: number) => {
+
+    // 🟢 ถ้าไม่ใช่ Admin ให้แสดงเฉพาะรายการที่ยืนยันแล้ว (manualPreviews) เท่านั้น
+    if (!admin) {
+      return manualPreviews.map((m: any, idx: number) => {
+        if (m.teams && m.teams[0] && m.teams[1]) {
+          const reasons = getDuplicateReasons(m.teams[0], m.teams[1], matchHistory);
+          return {
+            ...m,
+            matchNumber: m.matchNumber ?? (idx + 1),
+            isDuplicate: reasons.length > 0,
+            reasons: reasons
+          };
+        }
+        return m;
+      });
+    }
+
+    // 🟢 ถ้าเป็น Admin ให้แสดงทั้งคิวที่ยืนยันแล้วและคิวพรีวิวออโต้ปกติ
+    const manualQueue = [...manualPreviews];
+    const usedIds = new Set(manualQueue.flatMap((m: any) => m.teams.flat().map((p: any) => String(p.id))));
+    
+    const candidates = activeWaiting.filter((p: any) => !pausedIds.includes(p.id) && !usedIds.has(String(p.id)));
+    const maxAuto = Math.max(0, Math.floor(candidates.length / 4));
+    
+    const autoQueue = (matchMode === 'manual') 
+      ? [] 
+      : getAutoNextMatches(candidates, maxAuto, matchMode, matchHistory).map((m: any, idx: number) => ({
+          ...m, isManual: false, matchNumber: m.matchNumber ?? (idx + 1), matchId: `auto-${idx}`
+        }));
+        
+    const combinedQueue = [...manualQueue, ...autoQueue];
+
+    return combinedQueue.map((m: any) => {
       if (m.teams && m.teams[0] && m.teams[1]) {
         const reasons = getDuplicateReasons(m.teams[0], m.teams[1], matchHistory);
         return {
           ...m,
-          matchNumber: m.matchNumber ?? (idx + 1),
           isDuplicate: reasons.length > 0,
           reasons: reasons
         };
       }
       return m;
     });
-  }, [manualPreviews, globalPreview, matchHistory]);
+  }, [manualPreviews, activeWaiting, pausedIds, matchMode, matchHistory, globalPreview, admin]);
 
   useEffect(() => {
     if (!myProfile || !state || !enableNotifyRef.current) return;
@@ -618,31 +648,6 @@ export default function Home() {
          }
          
          formattedManuals.sort((a: any, b: any) => extractTimeFromId(a.matchId) - extractTimeFromId(b.matchId));
-         if (formattedManuals.length === 0 && activeWaiting && activeWaiting.length >= 4 && matchMode !== 'manual') {
-            const usedIds = new Set();
-            const candidates = activeWaiting.filter((p: any) => !pausedIds.includes(p.id));
-            if (candidates.length >= 4) {
-               const firstMatch = extractBestMatch(candidates, matchHistory) || {
-                  teams: [[candidates[0], candidates[1]], [candidates[2], candidates[3]]]
-               };
-               
-               // ยิงบันทึกคิวแรกเข้า API ทันที
-               fetch('/api/manual-queue', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                     court_name: `Auto-Init-${Date.now()}`,
-                     p1_id: firstMatch.teams[0][0].id,
-                     p2_id: firstMatch.teams[0][1].id,
-                     p3_id: firstMatch.teams[1][0].id,
-                     p4_id: firstMatch.teams[1][1].id
-                  })
-               }).then(() => {
-                  // โหลดข้อมูลซ้ำเพื่อให้แสดงผลทันที
-                  refresh(false);
-               }).catch(() => {});
-            }
-         }
          setManualPreviews(formattedManuals);
       }
     } catch (e) { }
@@ -1112,10 +1117,14 @@ export default function Home() {
       const precedingMatches = previewQueue.slice(0, targetIndex);
       const existingManualIds = new Set(manualPreviews.map((m: any) => m.matchId));
       
+      // 🌟 1. สร้าง Set ไว้เก็บ ID คนที่โดนตรึงคิวไปแล้ว (เพื่อเอาไว้กรองออกทีหลัง)
       const pinnedPlayerIds = new Set<string>();
 
+      // 2. ตรึง (Pin) คิวก่อนหน้าที่ไม่ได้ถูกกดสุ่มใหม่
       for (let i = 0; i < precedingMatches.length; i++) {
         const m = precedingMatches[i];
+        
+        // เก็บ ID ทุกคนที่อยู่ในคิวก่อนหน้า
         m.teams.flat().forEach((p: any) => pinnedPlayerIds.add(String(p.id)));
 
         if (!existingManualIds.has(m.matchId)) {
@@ -1135,21 +1144,28 @@ export default function Home() {
         }
       }
 
+      // 🌟 3. ดึงรายชื่อคนที่ว่างอยู่ โดยตัดคนที่เพิ่งถูกตรึงไปในข้อ 2. ออกให้หมด!
       const availableWaiters = activeWaiting.filter((p: any) => !pinnedPlayerIds.has(String(p.id)));
 
+      // 4. เช็คจำนวนคนและแจ้งเตือนแอดมิน
       if (availableWaiters.length < 4) {
         Toast.fire({ icon: 'error', title: '⚠️ คิวรอว่างไม่พอ 4 คน ไม่สามารถสุ่มใหม่ได้' });
         return;
       }
       
-      // 🌟 คำนวณหาคู่ที่ดีที่สุดจากคนที่เหลือ
-      const bestMatch = extractBestMatch(availableWaiters, matchHistory) || { 
-        teams: [[availableWaiters[0], availableWaiters[1]], [availableWaiters[2], availableWaiters[3]]] 
-      };
+      if (availableWaiters.length === 4) {
+        Toast.fire({ icon: 'info', title: 'ℹ️ มีคนรอคิวแค่ 4 คน การสุ่มใหม่อาจได้กลุ่มเดิม (รอคนเพิ่มดีกว่า)' });
+      }
 
+      // 5. สุ่มลำดับใหม่และจัดคู่ (ตอนนี้ไม่มีชื่อซ้ำแน่นอน เพราะคนที่เล่นไปแล้วโดนตัดทิ้งแล้ว)
+      const shuffled = [...availableWaiters].sort(() => 0.5 - Math.random());
+      let bestMatch = extractBestMatch(shuffled, matchHistory) || { teams: [[shuffled[0], shuffled[1]], [shuffled[2], shuffled[3]]] };
+
+      // 6. สร้าง Unique ID ให้คิวที่ถูกสุ่มใหม่
       const baseTime = matchData.matchId.startsWith('auto-') ? Date.now() : extractTimeFromId(matchData.matchId);
       const newReshuffledId = `U-reshuffle-${baseTime}-${Math.floor(Math.random() * 10000)}`;
 
+      // 7. ลบคิวเดิมออกจากระบบ (ถ้าเคยเป็น manual-queue)
       const deleteId = matchData.dbId || matchData.matchId;
       if (deleteId && !matchData.matchId.startsWith('auto-')) {
         await fetch('/api/manual-queue', { 
@@ -1159,7 +1175,7 @@ export default function Home() {
         }).catch(()=>null);
       }
 
-      // 🌟 บันทึกลงตารางกลางทันทีเพื่อให้ Realtime ยิงไปอัปเดตหน้าจอ User ทุกคน
+      // 8. บันทึกคิวใหม่ลง Database
       await fetch('/api/manual-queue', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1173,7 +1189,11 @@ export default function Home() {
       });
 
       await refresh(false);
-      Toast.fire({ icon: 'success', title: '✅ สุ่มคิวใหม่และซิงค์ให้ทุกคนแล้ว!' });
+      
+      // แจ้งเตือนความสำเร็จ (ถ้าคน > 4)
+      if (availableWaiters.length > 4) {
+        Toast.fire({ icon: 'success', title: '✅ สุ่มคิวใหม่และเลื่อนลำดับแล้ว (รอยืนยัน)' });
+      }
     } finally {
       setIsGlobalProcessing(false);
     }
@@ -1248,7 +1268,7 @@ export default function Home() {
       cancelButtonColor: '#ef4444',
       confirmButtonText: '✅ ใช่, จบแมทช์เลย!',
       cancelButtonText: '❌ ยกเลิก',
-      reverseButtons: true,
+      reverseButtons: true, 
       customClass: {
         popup: '!rounded-[2rem] !shadow-2xl border border-slate-100',
         title: 'text-2xl font-black text-slate-800',
@@ -1265,36 +1285,18 @@ export default function Home() {
         timerProgressBar: true,
         allowOutsideClick: false,
         showConfirmButton: false,
-        didOpen: () => { Swal.showLoading(); }
+        didOpen: () => {
+          Swal.showLoading();
+        },
+        customClass: {
+          popup: '!rounded-[2rem] !shadow-2xl',
+          title: 'text-xl font-bold text-slate-800',
+          timerProgressBar: '!bg-blue-500'
+        }
       });
 
       try {
-        // 1. สั่งจบแมตช์เคลียร์สนามผ่าน API เดิม[cite: 2]
         await fetch('/api/finish', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ court }) });
-        
-        // 2. 🌟 คำนวณคิวอัตโนมัติชุดใหม่จากคนที่เหลือ และบันทึกลง Database กลางทันที
-        const usedIds = new Set(manualPreviews.map((m: any) => m.teams.flat().map((p: any) => String(p.id))).flat());
-        const candidates = activeWaiting.filter((p: any) => !pausedIds.includes(p.id) && !usedIds.has(String(p.id)));
-        
-        if (candidates.length >= 4) {
-          const nextMatch = extractBestMatch(candidates, matchHistory) || {
-            teams: [[candidates[0], candidates[1]], [candidates[2], candidates[3]]]
-          };
-          
-          const newAutoMatchId = `Auto-Next-${Date.now()}`;
-          await fetch('/api/manual-queue', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              court_name: newAutoMatchId,
-              p1_id: nextMatch.teams[0][0].id,
-              p2_id: nextMatch.teams[0][1].id,
-              p3_id: nextMatch.teams[1][0].id,
-              p4_id: nextMatch.teams[1][1].id
-            })
-          });
-        }
-
         await refresh(false);
         fetchProfileHistory(); 
         
@@ -1303,10 +1305,22 @@ export default function Home() {
           title: 'เคลียร์สนามเรียบร้อย!',
           text: `${court} พร้อมรับคิวใหม่แล้ว`,
           showConfirmButton: false,
-          timer: 1500
+          timer: 1500,
+          customClass: {
+            popup: '!rounded-[2rem] !shadow-2xl',
+            title: 'text-xl font-bold text-green-600'
+          }
         });
       } catch (e) {
-        Swal.fire({ icon: 'error', title: 'เกิดข้อผิดพลาด', text: 'ไม่สามารถจบแมทช์ได้' });
+        Swal.fire({
+          icon: 'error',
+          title: 'เกิดข้อผิดพลาด',
+          text: 'ไม่สามารถจบแมทช์ได้',
+          confirmButtonColor: '#ef4444',
+          customClass: {
+            popup: '!rounded-[2rem] !shadow-2xl'
+          }
+        });
       }
     });
   }
@@ -1927,7 +1941,7 @@ export default function Home() {
   const availableCourts = (state?.courtNames || []).filter((cn: string) => !(state?.playing || []).some((p: any) => p.court === cn));
   const manualIdsList = manualPreviews.flatMap((m: any) => m.teams.flat().map((p: any) => String(p.id)));
   const availableWaitingView = activeWaiting.filter((p: any) => !manualIdsList.includes(String(p.id)) && !pausedIds.includes(p.id));
-  const autoMatches = previewQueue ? previewQueue.filter((m: any) => !m.isManual) : [];
+  const autoMatches = admin && previewQueue ? previewQueue.filter((m: any) => !m.isManual) : [];
   const allPreviews = previewQueue || [];
   
   const tabProps = {

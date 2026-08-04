@@ -15,15 +15,10 @@ export type MatchHistory = {
   timestamp?: string;
 };
 
-// 🟢 รองรับการแปลงทั้ง Object ผู้เล่นและ ID เพียวๆ ให้เป็น String เสมอ
+// 🟢 1. แก้ไขตรงนี้ให้ export และรองรับ Type ยืดหยุ่นเพื่อกันบั๊กเปรียบเทียบ ID
 export function normalizeIds(ids: any[]) {
   if (!ids) return [];
-  return [...ids].map((item) => {
-    if (typeof item === 'object' && item !== null && 'id' in item) {
-      return String(item.id);
-    }
-    return String(item);
-  }).sort();
+  return [...ids].map(String).sort();
 }
 
 function isSameTeam(teamA: any[], teamB: any[]) {
@@ -37,16 +32,13 @@ function isSameTeam(teamA: any[], teamB: any[]) {
 // เช็คว่า 2 คนนี้เคยอยู่ใน match เดียวกันไหม (ไม่ว่าจะทีมเดียวกันหรือฝั่งตรงข้าม)
 function playedTogether(id1: string, id2: string, historyMatch: MatchHistory) {
   const allPlayers = [...(historyMatch.t1 || []), ...(historyMatch.t2 || [])];
-  const normalizedAll = allPlayers.map((item: any) => 
-    typeof item === 'object' && item !== null && 'id' in item ? String(item.id) : String(item)
-  );
-  return normalizedAll.includes(String(id1)) && normalizedAll.includes(String(id2));
+  return allPlayers.map(String).includes(String(id1)) && allPlayers.map(String).includes(String(id2));
 }
 
 // เช็คว่าเป็นวันเดียวกับวันที่รันอยู่หรือไม่
 function isSameLocalDay(dateStr: string, targetDate = new Date()) {
   const d = new Date(dateStr);
-  if (isNaN(d.getTime())) return true;
+  if (isNaN(d.getTime())) return true; // ถ้ารูปแบบวันที่ไม่ตรง ให้อनुโลมให้ก่อน
   return (
     d.getFullYear() === targetDate.getFullYear() &&
     d.getMonth() === targetDate.getMonth() &&
@@ -56,19 +48,15 @@ function isSameLocalDay(dateStr: string, targetDate = new Date()) {
 
 // ใช้เฉพาะ log ของ "วันนี้"
 function getTodayRecentHistory(
-  history: any[], // ใช้ any เพื่อรองรับโครงสร้างที่หลากหลาย
+  history: any[],
   targetDate = new Date(),
   limit = 50 
 ) {
   if (!history) return [];
   return [...history]
     .filter((h) => {
-      // 🟢 ลองหาฟิลด์เวลาหลายๆ ชื่อ เผื่อ Database ใช้ชื่ออื่น
       const dateStr = h.playedAt || h.created_at || h.timestamp;
-      
-      // 🟢 ถ้า Object ไม่มีฟิลด์เวลาเลย ให้อนุโลมถือว่าเป็นของวันนี้ (เพราะดึงมาจากคิวปัจจุบันอยู่แล้ว)
-      if (!dateStr) return true; 
-      
+      if (!dateStr) return true;
       return isSameLocalDay(dateStr, targetDate);
     })
     .sort((a, b) => {
@@ -82,7 +70,7 @@ function getTodayRecentHistory(
 }
 
 // เช็ค exact match ว่า 2 ทีมนี้ตรงกับ match เก่าหรือไม่ (สลับฝั่งได้)
-function isExactSameMatch(t1Ids: any[], t2Ids: any[], h: MatchHistory) {
+function isExactSameMatch(t1Ids: string[], t2Ids: string[], h: MatchHistory) {
   if (!h.t1 || !h.t2) return false;
   return (
     (isSameTeam(h.t1, t1Ids) && isSameTeam(h.t2, t2Ids)) ||
@@ -91,7 +79,7 @@ function isExactSameMatch(t1Ids: any[], t2Ids: any[], h: MatchHistory) {
 }
 
 // เช็คว่าเป็น "4 คนชุดเดิม" หรือไม่ แม้จะสลับทีม
-function isSameFourPlayers(t1Ids: any[], t2Ids: any[], h: MatchHistory) {
+function isSameFourPlayers(t1Ids: string[], t2Ids: string[], h: MatchHistory) {
   if (!h.t1 || !h.t2) return false;
   const current = normalizeIds([...t1Ids, ...t2Ids]);
   const oldMatch = normalizeIds([...h.t1, ...h.t2]);
@@ -100,7 +88,12 @@ function isSameFourPlayers(t1Ids: any[], t2Ids: any[], h: MatchHistory) {
 }
 
 /**
- * HARD BLOCK: ใช้ในโหมด Strict
+ * HARD BLOCK:
+ * - ถ้าทีมเดิมซ้ำ -> block
+ * - ถ้า exact match เดิม -> block
+ * - ถ้า 4 คนเดิมทั้งชุด -> block
+ *
+ * ใช้เฉพาะ log ของวันปัจจุบัน
  */
 function isBlockedByHistory(
   t1: Player[],
@@ -132,16 +125,20 @@ function isBlockedByHistory(
  * วิเคราะห์และคืนค่า "เหตุผลที่ซ้ำ" เพื่อเอาไปโชว์ให้ Admin ดูหน้า UI
  */
 export function getDuplicateReasons(
-  t1: Player[],
-  t2: Player[],
+  t1: any[],
+  t2: any[],
   history: MatchHistory[],
   targetDate = new Date()
 ): string[] {
   const todayHistory = getTodayRecentHistory(history, targetDate, 50);
   if (todayHistory.length === 0) return [];
 
-  const t1Ids = [t1[0].id, t1[1].id];
-  const t2Ids = [t2[0].id, t2[1].id];
+  // แปลงชื่อฟิลด์หรือดึง id ออกมาให้ชัวร์
+  const getPlayerId = (p: any) => (typeof p === 'object' && p !== null && 'id' in p ? p.id : p);
+  
+  const t1Ids = [getPlayerId(t1[0]), getPlayerId(t1[1])];
+  const t2Ids = [getPlayerId(t2[0]), getPlayerId(t2[1])];
+  
   const reasons = new Set<string>();
 
   for (const h of todayHistory) {
@@ -150,12 +147,14 @@ export function getDuplicateReasons(
     const exactSameMatch = isExactSameMatch(t1Ids, t2Ids, h);
     const sameFourPlayers = isSameFourPlayers(t1Ids, t2Ids, h);
 
+    const getPlayerName = (p: any) => (typeof p === 'object' && p !== null && 'name' in p ? p.name : 'ผู้เล่น');
+
     if (exactSameMatch) {
       reasons.add("ซ้ำแบบ 4 คนเดิมเป๊ะ (ทีมเดิมเจอทีมเดิม)");
     } else if (team1Duplicate) {
-      reasons.add(`ซ้ำคู่เดิม (${t1[0].name} คู่ ${t1[1].name})`);
+      reasons.add(`ซ้ำคู่เดิม (${getPlayerName(t1[0])} คู่ ${getPlayerName(t1[1])})`);
     } else if (team2Duplicate) {
-      reasons.add(`ซ้ำคู่เดิม (${t2[0].name} คู่ ${t2[1].name})`);
+      reasons.add(`ซ้ำคู่เดิม (${getPlayerName(t2[0])} คู่ ${getPlayerName(t2[1])})`);
     } else if (sameFourPlayers) {
       reasons.add("ซ้ำกลุ่ม 4 คนเดิม (แค่สลับคู่)");
     }
@@ -166,6 +165,7 @@ export function getDuplicateReasons(
 
 /**
  * คำนวณค่า Penalty ของคู่เล่น
+ * ยิ่ง Penalty สูง ยิ่งไม่ควรเลือก (เพราะเคยเจอกันบ่อยแล้ว)
  */
 function checkHistoryPenalty(
   t1: Player[],
@@ -178,12 +178,15 @@ function checkHistoryPenalty(
 
   let penalty = 0;
   const currentMatchPlayers = [...t1, ...t2];
+
+  // เก็บ ID ของผู้เล่นในปัจจุบัน
   const currentIds = normalizeIds(currentMatchPlayers.map(p => p.id));
 
   for (const h of recentHistory) {
     if (!h.t1 || !h.t2) continue;
     const historyPlayers = normalizeIds([...h.t1, ...h.t2]);
     
+    // นับจำนวนคนที่เคยเจอกันมาก่อนในแมตช์นี้
     let meetCount = 0;
     for (const pid of currentIds) {
       if (historyPlayers.includes(pid)) {
@@ -197,11 +200,12 @@ function checkHistoryPenalty(
       if (meetCount === 4) penalty += 1200;
     }
 
+    // Penalty พิเศษ: ทีมเดิม (ถ้าเคยอยู่ทีมเดียวกันเป๊ะๆ)
     const isSameTeam1 = isSameTeam(h.t1, [t1[0].id, t1[1].id]) || isSameTeam(h.t2, [t1[0].id, t1[1].id]);
     const isSameTeam2 = isSameTeam(h.t1, [t2[0].id, t2[1].id]) || isSameTeam(h.t2, [t2[0].id, t2[1].id]);
     
     if (isSameTeam1 || isSameTeam2) {
-      penalty += 15000; // ปรับลงมาเหลือ 15,000 เผื่อยืดหยุ่นเรื่องฝีมือ
+      penalty += 15000; 
     }
   }
 
@@ -227,6 +231,7 @@ export function balanceTeams(
     const team1 = [players[c.t1[0]], players[c.t1[1]]];
     const team2 = [players[c.t2[0]], players[c.t2[1]]];
 
+    // ✅ ถ้าซ้ำตามกติกา -> ทิ้ง candidate ทันที
     if (isBlockedByHistory(team1, team2, history, targetDate)) {
       continue;
     }
@@ -246,6 +251,7 @@ export function balanceTeams(
     }
   }
 
+  // ถ้าโดน block หมดทุก combo -> fallback กลับไปใช้แบบเดิม (เพื่อไม่ให้ตัน)
   if (bestScore === Number.POSITIVE_INFINITY) {
     for (const c of combos) {
       const team1 = [players[c.t1[0]], players[c.t1[1]]];
@@ -267,7 +273,6 @@ export function balanceTeams(
     }
   }
 
-  // ✅ หาเหตุผลการซ้ำถ้ามี
   const finalT1 = [bestOrder[0], bestOrder[1]];
   const finalT2 = [bestOrder[2], bestOrder[3]];
   const reasons = getDuplicateReasons(finalT1, finalT2, history, targetDate);
@@ -304,6 +309,7 @@ export function extractBestMatch(
           ];
 
           for (const [t1, t2] of combos) {
+            // ✅ ถ้าซ้ำ -> ข้ามทันที
             if (isBlockedByHistory(t1, t2, history, targetDate)) {
               continue;
             }
@@ -315,15 +321,15 @@ export function extractBestMatch(
             );
             const penalty = checkHistoryPenalty(t1, t2, history, targetDate);
 
-            // ถ้าหา Perfect Match ได้ รีเทิร์นเลย พร้อมบอกว่า ไม่ซ้ำแน่นอน
             if (d1 <= 2 && d2 <= 2 && matchDiff <= 1 && penalty === 0) {
+              const reasons = getDuplicateReasons(t1, t2, history, targetDate);
               return {
                 players: p,
                 teams: [t1, t2],
                 diff: matchDiff,
                 indices: [i, j, k, l],
-                isDuplicate: false,
-                reasons: []
+                isDuplicate: reasons.length > 0,
+                reasons: reasons
               };
             }
 
@@ -336,13 +342,14 @@ export function extractBestMatch(
 
             if (score < bestFallbackScore) {
               bestFallbackScore = score;
+              const reasons = getDuplicateReasons(t1, t2, history, targetDate);
               bestFallback = {
                 players: p,
                 teams: [t1, t2],
                 diff: matchDiff,
                 indices: [i, j, k, l],
-                isDuplicate: false,
-                reasons: []
+                isDuplicate: reasons.length > 0,
+                reasons: reasons
               };
             }
           }
@@ -351,7 +358,6 @@ export function extractBestMatch(
     }
   }
 
-  // ถ้าผ่านโหมด Strict มาได้ แสดงว่าไม่ซ้ำ
   if (bestFallback) return bestFallback;
 
   // PASS 2: Relaxed mode -> ถ้า strict ไม่มีทางจัดได้ ค่อยยอมซ้ำ
@@ -387,11 +393,14 @@ export function extractBestMatch(
 
             if (score < bestFallbackScore) {
               bestFallbackScore = score;
+              const reasons = getDuplicateReasons(t1, t2, history, targetDate);
               bestFallback = {
                 players: p,
                 teams: [t1, t2],
                 diff: matchDiff,
-                indices: [i, j, k, l]
+                indices: [i, j, k, l],
+                isDuplicate: reasons.length > 0,
+                reasons: reasons
               };
             }
           }
@@ -400,7 +409,6 @@ export function extractBestMatch(
     }
   }
 
-  // ✅ ถ้ามาถึงจุดนี้ แสดงว่าหลุดมาโหมดที่ยอมให้ซ้ำแล้ว เราต้องคำนวณเหตุผลการซ้ำแนบไปให้
   if (bestFallback) {
     const reasons = getDuplicateReasons(bestFallback.teams[0], bestFallback.teams[1], history, targetDate);
     bestFallback.isDuplicate = reasons.length > 0;
@@ -410,6 +418,7 @@ export function extractBestMatch(
   return bestFallback;
 }
 
+// ✅ สำคัญ: preview หลายแมตช์ต้อง append log ชั่วคราว
 export function predictNextMatches(
   queue: Player[],
   history: MatchHistory[] = [],
