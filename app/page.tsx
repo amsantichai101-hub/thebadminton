@@ -618,6 +618,31 @@ export default function Home() {
          }
          
          formattedManuals.sort((a: any, b: any) => extractTimeFromId(a.matchId) - extractTimeFromId(b.matchId));
+         if (formattedManuals.length === 0 && activeWaiting && activeWaiting.length >= 4 && matchMode !== 'manual') {
+            const usedIds = new Set();
+            const candidates = activeWaiting.filter((p: any) => !pausedIds.includes(p.id));
+            if (candidates.length >= 4) {
+               const firstMatch = extractBestMatch(candidates, matchHistory) || {
+                  teams: [[candidates[0], candidates[1]], [candidates[2], candidates[3]]]
+               };
+               
+               // ยิงบันทึกคิวแรกเข้า API ทันที
+               fetch('/api/manual-queue', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                     court_name: `Auto-Init-${Date.now()}`,
+                     p1_id: firstMatch.teams[0][0].id,
+                     p2_id: firstMatch.teams[0][1].id,
+                     p3_id: firstMatch.teams[1][0].id,
+                     p4_id: firstMatch.teams[1][1].id
+                  })
+               }).then(() => {
+                  // โหลดข้อมูลซ้ำเพื่อให้แสดงผลทันที
+                  refresh(false);
+               }).catch(() => {});
+            }
+         }
          setManualPreviews(formattedManuals);
       }
     } catch (e) { }
