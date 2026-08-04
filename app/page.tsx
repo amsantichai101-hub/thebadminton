@@ -224,9 +224,9 @@ export default function Home() {
     if (!globalPreview) return [];
 
     const manualQueue = [...manualPreviews];
-    const usedIds = new Set(manualQueue.flatMap(m => m.teams.flat().map((p: any) => String(p.id))));
+    const usedIds = new Set(manualQueue.flatMap((m: any) => m.teams.flat().map((p: any) => String(p.id))));
     
-    const candidates = activeWaiting.filter(p => !pausedIds.includes(p.id) && !usedIds.has(String(p.id)));
+    const candidates = activeWaiting.filter((p: any) => !pausedIds.includes(p.id) && !usedIds.has(String(p.id)));
     const maxAuto = Math.max(0, Math.floor(candidates.length / 4));
     
     const autoQueue = (matchMode === 'manual') 
@@ -237,13 +237,9 @@ export default function Home() {
         
     const combinedQueue = [...manualQueue, ...autoQueue];
 
-
-
-    // 🟢 แทรกการตรวจจับและแนบเหตุผลการซ้ำก่อนส่งไปแสดงผลที่หน้าจอ
+    // 🟢 ตรวจสอบและแนบสถานะคู่ซ้ำร่วมกันทุกหน้าจอ (ทั้ง Admin และ User)
     return combinedQueue.map((m: any) => {
-      // ตรวจสอบความปลอดภัยว่ามีข้อมูลทีมครบถ้วน
       if (m.teams && m.teams[0] && m.teams[1]) {
-        // ใช้ getDuplicateReasons เพื่อเช็คกับประวัติที่มี
         const reasons = getDuplicateReasons(m.teams[0], m.teams[1], matchHistory);
         return {
           ...m,
@@ -254,7 +250,7 @@ export default function Home() {
       return m;
     });
   }, [manualPreviews, activeWaiting, pausedIds, matchMode, matchHistory, globalPreview]);
-  
+
   useEffect(() => {
     if (!myProfile || !state || !enableNotifyRef.current) return;
 
