@@ -37,7 +37,7 @@ function isSameTeam(teamA: any[], teamB: any[]) {
 // เช็คว่า 2 คนนี้เคยอยู่ใน match เดียวกันไหม (ไม่ว่าจะทีมเดียวกันหรือฝั่งตรงข้าม)
 function playedTogether(id1: string, id2: string, historyMatch: MatchHistory) {
   const allPlayers = [...(historyMatch.t1 || []), ...(historyMatch.t2 || [])];
-  const normalizedAll = allPlayers.map((item) => 
+  const normalizedAll = allPlayers.map((item: any) => 
     typeof item === 'object' && item !== null && 'id' in item ? String(item.id) : String(item)
   );
   return normalizedAll.includes(String(id1)) && normalizedAll.includes(String(id2));
