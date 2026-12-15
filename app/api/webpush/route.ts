@@ -1,173 +1,176 @@
 export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 import { NextResponse } from 'next/server';
-import webpush from 'web-push';
-import { supabaseAdmin } from '@/lib/supabaseClient';
-import crypto from 'crypto';
-
-function requireEnv(name: string) {
-  const v = process.env[name];
-  if (!v) throw new Error(`Missing env: ${name}`);
-  return v;
-}
-
-webpush.setVapidDetails(
-  'mailto:admin@badminton.com',
-  requireEnv('NEXT_PUBLIC_VAPID_PUBLIC_KEY'),
-  requireEnv('VAPID_PRIVATE_KEY')
-);
-
-function makeDeviceKey(endpoint: string) {
-  return crypto.createHash('sha256').update(endpoint).digest('hex').slice(0, 16);
-}
-
-function isExpiredSubscriptionError(err: any) {
-  const statusCode = err?.statusCode || err?.status || err?.code;
-  return statusCode === 410 || statusCode === 404;
-}
+import { requireAdmin } from '@/lib/adminAuth';
+import { requireSupabaseAdmin } from '@/lib/supabaseClient';
+import { broadcastPush, makeDeviceKey, sendPushToUsers } from '@/lib/webpush';
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
+    const body = await req.json().catch(() => ({}));
+    const action = String(body?.action || '').trim();
 
-    // 🌟 1. ดึงค่าเช็คสถานะการแจ้งเตือนจาก Database (ทำเฉพาะตอนที่จะสั่งส่งแจ้งเตือนเท่านั้น)
-    if (body.action === 'send' || body.action === 'broadcast') {
-      const { data: notifyConfig } = await supabaseAdmin
-        .from('system_config')
-        .select('value')
-        .eq('key', 'EnableNotify')
-        .single();
+    // 1) Subscribe (public: players register their own browser push subscription)
+    if (action === 'subscribe') {
+      const userId = String(body?.userId || '').trim();
+      const subscription = body?.subscription;
 
-      // 🌟 2. ถ้าแอดมินสั่งปิดแจ้งเตือนไว้ (ค่าเป็น 'false') ให้เบรกการทำงาน ไม่ต้องส่ง Push ออกไปเลย
-      if (notifyConfig && notifyConfig.value === 'false') {
-        return NextResponse.json({ success: true, message: 'Notifications are globally disabled.' });
-      }
-    }
-
-    // =========================
-    // 1) Subscribe (Update/Add)
-    // =========================
-    if (body.action === 'subscribe') {
-      const userId = body.userId;
-      const subscription = body.subscription;
-
-      if (!userId || !subscription?.endpoint) {
-        return NextResponse.json({ error: 'Missing userId or subscription.endpoint' }, { status: 400 });
+      if (!userId || !subscription?.endpoint || typeof subscription.endpoint !== 'string') {
+        return NextResponse.json(
+          { error: 'Missing userId or subscription.endpoint' },
+          { status: 400 }
+        );
       }
 
       const deviceKey = makeDeviceKey(subscription.endpoint);
       const userIdDevice = `${userId}::${deviceKey}`;
+      const s = requireSupabaseAdmin();
 
-      const { error } = await supabaseAdmin
+      const { error } = await s
         .from('push_subscriptions')
         .upsert(
-          { user_id: userIdDevice, subscription },
+          {
+            user_id: userIdDevice,
+            player_id: userId,
+            subscription,
+          },
           { onConflict: 'user_id' }
         );
 
-      if (error) throw error;
-      return NextResponse.json({ success: true, user_id: userIdDevice });
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ success: true, ok: true, user_id: userIdDevice });
     }
 
-    // =========================
-    // 2) Send (รายบุคคล)
-    // =========================
-    if (body.action === 'send') {
-      const userId = body.userId;
-      if (!userId) return NextResponse.json({ error: 'Missing userId' }, { status: 400 });
+    // 2) Send to individual user(s) (Admin only)
+    if (action === 'send') {
+      const unauthorized = await requireAdmin(req);
+      if (unauthorized) return unauthorized;
 
-      const { data: subs, error } = await supabaseAdmin
-        .from('push_subscriptions')
-        .select('user_id, subscription')
-        .or(`user_id.eq.${userId},user_id.like.${userId}::%`);
+      const userIds: string[] = Array.isArray(body?.userIds)
+        ? body.userIds.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+        : body?.userId
+          ? [String(body.userId).trim()]
+          : [];
 
-      if (error) throw error;
-      if (!subs || subs.length === 0) {
-        return NextResponse.json({ error: 'User not subscribed' }, { status: 404 });
+      if (userIds.length === 0) {
+        return NextResponse.json({ error: 'Missing userId' }, { status: 400 });
       }
 
-      const payload = JSON.stringify({
-        title: body.title,
-        body: body.message,
-        url: body.url || '/?tab=home'
+      const title = String(body?.title || 'Badminton Queue').trim();
+      const message = String(body?.message || '').trim();
+      const url = typeof body?.url === 'string' && body.url.trim() ? body.url.trim() : '/?tab=home';
+      const vibrate = Array.isArray(body?.vibrate) ? body.vibrate : undefined;
+
+      const summary = await sendPushToUsers(userIds, () => ({
+        title,
+        body: message,
+        url,
+        vibrate,
+      }));
+
+      if (summary.skippedReason === 'disabled') {
+        return NextResponse.json({
+          success: true,
+          ok: true,
+          message: 'Notifications are globally disabled.',
+          ...summary,
+        });
+      }
+
+      if (summary.skippedReason === 'vapid_not_configured') {
+        return NextResponse.json(
+          { error: 'ยังไม่ได้ตั้งค่า VAPID keys สำหรับ Web Push บนเซิร์ฟเวอร์' },
+          { status: 503 }
+        );
+      }
+
+      if (summary.total === 0) {
+        return NextResponse.json({ error: 'User not subscribed', ...summary }, { status: 404 });
+      }
+
+      return NextResponse.json({
+        success: true,
+        ok: true,
+        total: summary.total,
+        successCount: summary.sent,
+        failCount: summary.failed,
+        deletedCount: summary.deleted,
+        timedOut: summary.timedOut,
       });
-
-      let successCount = 0;
-      let failCount = 0;
-      let deletedCount = 0;
-
-      for (const sub of subs) {
-        try {
-          await webpush.sendNotification(sub.subscription, payload, {
-            urgency: 'high',
-            TTL: 60 * 60
-          });
-          successCount++;
-        } catch (err: any) {
-          failCount++;
-          if (isExpiredSubscriptionError(err)) {
-            await supabaseAdmin.from('push_subscriptions').delete().eq('user_id', sub.user_id);
-            deletedCount++;
-          } else {
-            console.error(`Send failed for user_id ${sub.user_id}:`, err);
-          }
-        }
-      }
-
-      return NextResponse.json({ success: true, total: subs.length, successCount, failCount, deletedCount });
     }
 
-    // =========================
-    // 3) Broadcast
-    // =========================
-    if (body.action === 'broadcast') {
-      const targetDate = new Date(body.date);
-      targetDate.setHours(0, 0, 0, 0);
+    // 3) Broadcast to active subscribers (Admin only)
+    if (action === 'broadcast') {
+      const unauthorized = await requireAdmin(req);
+      if (unauthorized) return unauthorized;
 
-      const { data: subs, error } = await supabaseAdmin
-        .from('push_subscriptions')
-        .select('user_id, subscription, created_at')
-        .gte('created_at', targetDate.toISOString());
+      const title = String(body?.title || '').trim();
+      const message = String(body?.message || '').trim();
+      const date = typeof body?.date === 'string' ? body.date.trim() : '';
+      const url = typeof body?.url === 'string' && body.url.trim() ? body.url.trim() : '/?tab=home';
 
-      if (error) throw error;
-      if (!subs || subs.length === 0) {
-        return NextResponse.json({ error: 'ไม่พบผู้ใช้งานที่ลงทะเบียนรับแจ้งเตือนในช่วงเวลานี้' }, { status: 404 });
+      if (!title || !message) {
+        return NextResponse.json(
+          { error: 'กรุณาระบุหัวข้อ (title) และข้อความ (message)' },
+          { status: 400 }
+        );
       }
 
-      const payload = JSON.stringify({
-        title: body.title,
-        body: body.message,
-        url: '/?tab=home',
-        vibrate: [500, 200, 500, 200, 1000]
+      const summary = await broadcastPush({
+        title,
+        message,
+        date: date || undefined,
+        url,
       });
 
-      let successCount = 0;
-      let failCount = 0;
-      let deletedCount = 0;
-
-      for (const sub of subs) {
-        try {
-          await webpush.sendNotification(sub.subscription, payload, {
-            urgency: 'high',
-            TTL: 86400
-          });
-          successCount++;
-        } catch (err: any) {
-          failCount++;
-          if (isExpiredSubscriptionError(err)) {
-            await supabaseAdmin.from('push_subscriptions').delete().eq('user_id', sub.user_id);
-            deletedCount++;
-          } else {
-            console.error(`Broadcast failed for user_id ${sub.user_id}:`, err);
-          }
-        }
+      if (summary.skippedReason === 'disabled') {
+        return NextResponse.json({
+          success: true,
+          ok: true,
+          count: 0,
+          total: 0,
+          message: 'Notifications are globally disabled.',
+        });
       }
 
-      return NextResponse.json({ success: true, total: subs.length, count: successCount, failCount, deletedCount });
+      if (summary.skippedReason === 'vapid_not_configured') {
+        return NextResponse.json(
+          { error: 'ยังไม่ได้ตั้งค่า VAPID keys สำหรับ Web Push บนเซิร์ฟเวอร์' },
+          { status: 503 }
+        );
+      }
+
+      if (summary.total === 0) {
+        return NextResponse.json(
+          {
+            error: 'ไม่พบผู้ใช้งานที่ลงทะเบียนรับแจ้งเตือนในช่วงเวลานี้',
+            total: 0,
+            count: 0,
+          },
+          { status: 404 }
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        ok: true,
+        total: summary.total,
+        count: summary.sent,
+        successCount: summary.sent,
+        failCount: summary.failed,
+        deletedCount: summary.deleted,
+        timedOut: summary.timedOut,
+      });
     }
 
     return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'WebPush request failed';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

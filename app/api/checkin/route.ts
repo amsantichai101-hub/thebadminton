@@ -1,103 +1,139 @@
-import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabaseClient'
+import { NextResponse } from 'next/server';
+import { isAdminRequest } from '@/lib/adminAuth';
+import { runServerAutoMatch } from '@/lib/autoMatch';
+import { invalidateStateCache } from '@/lib/stateCache';
+import { requireSupabaseAdmin } from '@/lib/supabaseClient';
+import { isWithinPlayWindow } from '@/lib/time';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+type RpcCheckinResult = {
+  ok?: boolean;
+  id?: string;
+  name?: string;
+  skill?: number;
+  type?: 'Emp' | 'Guest';
+  status?: 'waiting' | 'pending' | 'already_active';
+  is_returning?: boolean;
+  error?: string;
+  message?: string;
+};
 
 export async function POST(req: Request) {
-  const { id, name, skill, isGuest } = await req.json()
-  const s = supabaseAdmin
-  
-  let finalId = id
-  let type = 'Emp'
+  try {
+    const body = await req.json().catch(() => ({}));
+    const id = body?.id != null ? String(body.id).trim() : '';
+    const name = body?.name != null ? String(body.name).trim() : '';
+    const skillNum = Number(body?.skill ?? 2);
+    const isGuest = Boolean(body?.isGuest);
 
-  if (isGuest) {
-    let isUnique = false;
-    
-    // วนลูปเพื่อสุ่มเลขและตรวจสอบว่าไม่ซ้ำกับข้อมูลที่มีอยู่แล้วในระบบทั้งหมด
-    while (!isUnique) {
-      // สุ่มเลข 8 หลัก (00000000 - 99999999) และเติม 0 ด้านหน้าหากไม่ครบ
-      const randomPart = Math.floor(Math.random() * 100000000).toString().padStart(8, '0');
-      
-      // นำเลข 9 มาต่อข้างหน้า เพื่อให้เป็น 9xxxxxxxx (รวม 9 หลัก)
-      finalId = `9${randomPart}`;
+    const s = requireSupabaseAdmin();
+    const [isAdmin, configRes] = await Promise.all([
+      isAdminRequest(req),
+      s
+        .from('system_config')
+        .select('key, value')
+        .in('key', ['EnforcePlayTime', 'PlayStartTime', 'PlayEndTime', 'AutoMatch']),
+    ]);
 
-      // ตรวจสอบกับฐานข้อมูลหลัก (Registry) ว่าเคยมีเลขนี้ถูกใช้งานไปหรือยัง
-      const { data: existingUser } = await s.from('player_registry').select('id').eq('id', finalId).single();
-      
-      if (!existingUser) {
-        isUnique = true; // ถ้าไม่มีข้อมูลแสดงว่าเลขนี้ไม่ซ้ำ ใช้งานได้
+    if (configRes.error) {
+      return NextResponse.json(
+        { status: 'error', ok: false, message: configRes.error.message },
+        { status: 500 }
+      );
+    }
+
+    const configMap = new Map<string, string>();
+    for (const row of configRes.data || []) {
+      configMap.set(String(row.key), String(row.value ?? ''));
+    }
+
+    const enforcePlayTime = configMap.get('EnforcePlayTime') === 'true';
+    const playStartTime = configMap.get('PlayStartTime') || '20:00';
+    const playEndTime = configMap.get('PlayEndTime') || '22:30';
+    const autoMatchEnabled = configMap.get('AutoMatch') === 'true';
+
+    if (!isAdmin && enforcePlayTime && !isWithinPlayWindow(playStartTime, playEndTime)) {
+      return NextResponse.json(
+        {
+          status: 'error',
+          ok: false,
+          error: 'OUTSIDE_PLAY_TIME',
+          message: `ระบบเปิดให้ลงชื่อเข้าคิวเฉพาะช่วงเวลา ${playStartTime} - ${playEndTime} น. เท่านั้น`,
+        },
+        { status: 403 }
+      );
+    }
+
+    const sanitizedSkill = Number.isFinite(skillNum)
+      ? Math.round(Math.max(1, Math.min(5, skillNum)) * 10) / 10
+      : 2.0;
+
+    const { data: rpcRaw, error: rpcErr } = await s.rpc('rpc_checkin', {
+      p_id: isGuest ? '' : id,
+      p_name: name,
+      p_skill: sanitizedSkill,
+      p_is_guest: isGuest,
+      p_auto_approve: isAdmin ? Boolean(body?.autoApprove ?? true) : false,
+    });
+
+    if (rpcErr) {
+      return NextResponse.json(
+        { status: 'error', ok: false, error: rpcErr.message, message: rpcErr.message },
+        { status: 500 }
+      );
+    }
+
+    const rpcRes = (rpcRaw || {}) as RpcCheckinResult;
+
+    if (!rpcRes.ok) {
+      const conflictErrors = new Set([
+        'ALREADY_PLAYING',
+        'ALREADY_WAITING',
+        'ALREADY_PENDING',
+        'CONFLICT',
+      ]);
+      const statusCode = rpcRes.error && conflictErrors.has(rpcRes.error) ? 409 : 400;
+      return NextResponse.json(
+        {
+          status: 'error',
+          ok: false,
+          id: rpcRes.id,
+          error: rpcRes.error || 'CHECKIN_FAILED',
+          message: rpcRes.message || 'ไม่สามารถลงทะเบียนเข้าคิวได้',
+        },
+        { status: statusCode }
+      );
+    }
+
+    invalidateStateCache();
+
+    let autoMatched = 0;
+    if (rpcRes.status === 'waiting' && autoMatchEnabled) {
+      try {
+        const autoRes = await runServerAutoMatch();
+        autoMatched = autoRes.matchesStarted;
+      } catch (err) {
+        console.error('[/api/checkin] runServerAutoMatch error:', err);
       }
     }
-    type = 'Guest'
-  } else {
-    // บังคับว่าถ้าไม่ใช่ Guest ต้องกรอกตัวเลข 3 หลักขึ้นไป
-    if (!finalId || !/^\d{3,}$/.test(String(finalId).trim())) {
-      return NextResponse.json({ 
-        status: 'error', 
-        message: 'กรุณากรอกรหัสพนักงาน (Employee ID) เป็นตัวเลข ไม่ต่ำกว่า 3 หลัก' 
-      })
-    }
-    finalId = String(finalId).trim()
-  }
 
-  // ตรวจสอบว่ามีผู้เล่นนี้ค้างอยู่ในคิวหรือกำลังเล่นอยู่แล้วหรือไม่ (ตรวจสอบสถานะปัจจุบัน)
-  const allIds = new Set<string>()
-  const [qData, pData, aData] = await Promise.all([
-    s.from('player_queue').select('id'),
-    s.from('pending_queue').select('id'),
-    s.from('active_courts').select('p1_id,p2_id,p3_id,p4_id')
-  ])
-  
-  qData.data?.forEach((r: any) => allIds.add(String(r.id)))
-  pData.data?.forEach((r: any) => allIds.add(String(r.id)))
-  aData.data?.forEach((r: any) => { 
-    ['p1_id', 'p2_id', 'p3_id', 'p4_id'].forEach((k) => {
-      if (r[k]) allIds.add(String(r[k]))
-    }) 
-  })
-
-  if (allIds.has(String(finalId))) {
-    return NextResponse.json({ 
-        status: 'error', 
-        message: `รหัส ${finalId} อยู่ในคิวหรือกำลังอยู่ในสนามแล้ว` 
-    })
-  }
-
-  // 🌟 [ส่วนที่แก้ไข] ดึงข้อมูลเดิมจาก Registry เพื่อดูว่าเคยมีประวัติไหม
-  const { data: existingPlayer } = await s.from('player_registry').select('latest_skill, name').eq('id', String(finalId)).single();
-
-  // กำหนดค่า skill ที่จะใช้ โดยถ้ามีประวัติแล้ว ให้ใช้ค่าจาก DB เสมอ (เพื่อรักษาค่าทศนิยมของ Admin)
-  const finalSkill = existingPlayer ? existingPlayer.latest_skill : Number(skill);
-  // (Optional) ใช้ชื่อเดิมจาก DB ด้วย เพื่อป้องกันคนเปลี่ยนชื่อเองตอน Check-in
-  const finalName = existingPlayer ? existingPlayer.name : name;
-
-  if (existingPlayer) {
-    // 🌟 ถ้ามีประวัติแล้ว อัปเดตแค่เวลาใช้งานล่าสุด (ไม่แตะต้อง latest_skill)
-    await s.from('player_registry').update({ 
-      last_seen: new Date().toISOString() 
-    }).eq('id', String(finalId));
-  } else {
-    // 🌟 ถ้ายังไม่มีประวัติ (คนใหม่) ให้ insert ใหม่ทั้งหมด
-    await s.from('player_registry').insert({ 
-      id: String(finalId), 
-      name: finalName, 
-      latest_skill: finalSkill, 
-      last_seen: new Date().toISOString()
+    return NextResponse.json({
+      status: 'success',
+      ok: true,
+      id: rpcRes.id,
+      name: rpcRes.name,
+      skill: Number(rpcRes.skill ?? sanitizedSkill),
+      type: rpcRes.type ?? (isGuest ? 'Guest' : 'Emp'),
+      queueStatus: rpcRes.status,
+      isReturning: Boolean(rpcRes.is_returning),
+      message: rpcRes.message || `ลงชื่อเรียบร้อย (${rpcRes.id})`,
+      generatedId: isGuest ? rpcRes.id : undefined,
+      autoMatched,
     });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Check-in failed';
+    return NextResponse.json({ status: 'error', ok: false, message }, { status: 500 });
   }
-
-  // นำผู้เล่นเข้าสู่คิวรออนุมัติ (Pending Queue) โดยใช้ finalSkill ที่ถูกต้อง
-  await s.from('pending_queue').insert({ 
-    id: String(finalId), 
-    name: finalName, 
-    skill: finalSkill, 
-    ts: new Date().toISOString(), 
-    type, 
-    play_count: 0 
-  })
-
-  // ส่งข้อมูลกลับไปให้หน้าบ้าน (Frontend)
-  return NextResponse.json({ 
-      status: 'success', 
-      message: `รอแอดมินยืนยัน (${finalId})`,
-      generatedId: isGuest ? finalId : undefined 
-  })
 }

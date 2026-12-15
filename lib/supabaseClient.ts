@@ -1,18 +1,64 @@
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL as string;
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY as string;
+const PLACEHOLDER_PATTERNS = [
+  'your-project',
+  'your_supabase',
+  'placeholder',
+  'example.com',
+  'changeme',
+  'xxx',
+];
 
-// 1. Client สำหรับฝั่งผู้ใช้งาน (Browser/Frontend)
-export const supabaseAnon = createClient(supabaseUrl, supabaseAnonKey, { auth: { persistSession: false } });
+function isNonPlaceholderValue(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  const lower = trimmed.toLowerCase();
+  return !PLACEHOLDER_PATTERNS.some((pattern) => lower.includes(pattern));
+}
 
-// ให้ page.tsx เรียกใช้งานตัวนี้ได้เลย
-export const supabase = supabaseAnon; 
+function isValidSupabaseUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (!/^https?:\/\/[^/\s]+/i.test(trimmed)) return false;
+  return isNonPlaceholderValue(trimmed);
+}
 
-// 2. Client สำหรับฝั่งระบบหลังบ้าน (API/Server)
-const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+const supabaseAnonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
+const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 
-// เช็คว่ามี serviceRoleKey หรือไม่ (เพื่อป้องกันการ Error บน Browser)
-export const supabaseAdmin = serviceRoleKey 
-  ? createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } })
-  : null as any;
+const hasValidUrl = isValidSupabaseUrl(supabaseUrl);
+const hasValidAnonKey = isNonPlaceholderValue(supabaseAnonKey);
+const hasValidServiceRoleKey = isNonPlaceholderValue(serviceRoleKey);
+
+export const supabaseAnon: SupabaseClient | null =
+  hasValidUrl && hasValidAnonKey
+    ? createClient(supabaseUrl, supabaseAnonKey, {
+        auth: { persistSession: false },
+      })
+    : null;
+
+export const supabase: SupabaseClient | null = supabaseAnon;
+
+export const supabaseAdmin: SupabaseClient | null =
+  hasValidUrl && hasValidServiceRoleKey
+    ? createClient(supabaseUrl, serviceRoleKey, {
+        auth: { persistSession: false },
+      })
+    : null;
+
+export function isSupabaseConfigured(): boolean {
+  return Boolean(supabaseAdmin || supabaseAnon);
+}
+
+export function isSupabaseAdminConfigured(): boolean {
+  return Boolean(supabaseAdmin);
+}
+
+export function requireSupabaseAdmin(): SupabaseClient {
+  if (!supabaseAdmin) {
+    throw new Error(
+      'Supabase admin client is not configured. Check NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.'
+    );
+  }
+  return supabaseAdmin;
+}

@@ -1,20 +1,55 @@
-import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabaseClient'
+import { NextResponse } from 'next/server';
+import { requireAdmin } from '@/lib/adminAuth';
+import { invalidateStateCache } from '@/lib/stateCache';
+import { requireSupabaseAdmin } from '@/lib/supabaseClient';
 
-export async function POST() {
-  const s = supabaseAdmin;
-  
-  // ล้างข้อมูลคอร์ทที่เล่นอยู่
-  await s.from('active_courts').delete().neq('court', 'DUMMY_NEVER_MATCH');
-  
-  // ล้างคิวที่รอ
-  await s.from('player_queue').delete().neq('id', 'DUMMY_NEVER_MATCH');
-  
-  // ล้างคิวรออนุมัติ
-  await s.from('pending_queue').delete().neq('id', 'DUMMY_NEVER_MATCH');
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
-  // รีเซ็ตเลข Guest
-  await s.from('system_config').update({ value: '0' }).eq('key', 'GUEST_COUNTER_LAST');
+type RpcResetDayResult = {
+  ok?: boolean;
+  error?: string;
+  message?: string;
+  cleared?: Record<string, number>;
+};
 
-  return NextResponse.json({ status: 'success', message: 'System Reset for the new day' })
+export async function POST(req: Request) {
+  try {
+    const unauthorized = await requireAdmin(req);
+    if (unauthorized) return unauthorized;
+
+    const s = requireSupabaseAdmin();
+    const { data: rpcRaw, error: rpcErr } = await s.rpc('rpc_reset_day');
+
+    if (rpcErr) {
+      return NextResponse.json(
+        { status: 'error', ok: false, error: rpcErr.message, message: rpcErr.message },
+        { status: 500 }
+      );
+    }
+
+    const rpcRes = (rpcRaw || {}) as RpcResetDayResult;
+    if (!rpcRes.ok) {
+      return NextResponse.json(
+        {
+          status: 'error',
+          ok: false,
+          error: rpcRes.error || 'RESET_FAILED',
+          message: rpcRes.message || 'รีเซ็ตระบบไม่สำเร็จ',
+        },
+        { status: 500 }
+      );
+    }
+
+    invalidateStateCache();
+    return NextResponse.json({
+      status: 'success',
+      ok: true,
+      cleared: rpcRes.cleared ?? {},
+      message: 'System Reset for the new day',
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Reset day failed';
+    return NextResponse.json({ status: 'error', ok: false, message }, { status: 500 });
+  }
 }

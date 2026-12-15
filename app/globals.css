@@ -1,21 +1,95 @@
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-:root { color-scheme: light dark; }
-html,body{height:100%}
-body{ @apply bg-slate-50 text-slate-700; font-size:14px }
-.dark body{ @apply bg-slate-900 text-slate-100 }
+
+:root {
+  color-scheme: light;
+}
+
+.dark {
+  color-scheme: dark;
+}
+
+html,
+body {
+  height: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  @apply bg-[#f4f7f6] text-slate-800 antialiased selection:bg-emerald-200 selection:text-emerald-950;
+  font-size: 14px;
+}
+
+.dark body {
+  @apply bg-[#090e14] text-slate-100 selection:bg-emerald-800 selection:text-emerald-50;
+}
+
+/* Subtle badminton court surface mesh */
+.court-surface {
+  background-image:
+    radial-gradient(circle at 12% 0%, rgba(16, 185, 129, 0.08), transparent 40%),
+    radial-gradient(circle at 88% 8%, rgba(14, 165, 233, 0.06), transparent 36%);
+}
+
+.dark .court-surface {
+  background-image:
+    radial-gradient(circle at 12% 0%, rgba(16, 185, 129, 0.11), transparent 42%),
+    radial-gradient(circle at 88% 8%, rgba(56, 189, 248, 0.07), transparent 38%);
+}
+
+/* Safe area padding for mobile PWA */
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* SweetAlert2 refined design-system parity */
+.swal2-popup:not(.swal2-toast) {
+  border-radius: 1.5rem !important;
+  font-family: var(--font-inter), var(--font-noto-thai), system-ui, sans-serif !important;
+  border: 1px solid rgba(148, 163, 184, 0.2) !important;
+  box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.25) !important;
+}
+
+.dark .swal2-popup:not(.swal2-toast) {
+  background: #0f172a !important;
+  color: #f1f5f9 !important;
+  border-color: rgba(51, 65, 85, 0.8) !important;
+}
+
+.dark .swal2-popup:not(.swal2-toast) .swal2-title {
+  color: #f8fafc !important;
+}
+
+.dark .swal2-popup:not(.swal2-toast) .swal2-html-container {
+  color: #cbd5e1 !important;
+}
+
+.dark .swal2-popup:not(.swal2-toast) input,
+.dark .swal2-popup:not(.swal2-toast) select,
+.dark .swal2-popup:not(.swal2-toast) textarea {
+  background-color: #1e293b !important;
+  border-color: #334155 !important;
+  color: #f8fafc !important;
+}
+
+.swal2-confirm,
+.swal2-cancel {
+  border-radius: 0.75rem !important;
+  font-weight: 700 !important;
+}
 
 @keyframes marquee {
   0% { transform: translateX(100%); }
   100% { transform: translateX(-100%); }
 }
+
 .animate-marquee {
   display: inline-block;
   white-space: nowrap;
   animation: marquee 15s linear infinite;
 }
+
 .animate-marquee:hover {
   animation-play-state: paused;
 }

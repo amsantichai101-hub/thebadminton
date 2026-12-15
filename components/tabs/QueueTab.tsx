@@ -1,198 +1,449 @@
-import { Users, UserPlus, Search, CheckCircle2, UserCheck, Play, Pause, Edit3, X, Check, Eye } from 'lucide-react'
+import {
+  Users,
+  UserPlus,
+  Search,
+  CheckCircle2,
+  UserCheck,
+  Play,
+  Pause,
+  Edit3,
+  X,
+  Check,
+  Eye,
+  ArrowUp,
+  ArrowDown,
+} from 'lucide-react';
+
+const formatSkill = (s: number) => {
+  const num = Number(s || 0);
+  if (!Number.isFinite(num) || num <= 0) return '-';
+  return Number.isInteger(num) ? String(num) : num.toFixed(1);
+};
 
 export default function QueueTab(props: any) {
   const {
-    activeTab, showNav, state, queueSubTab, setQueueSubTab, searchQueue, setSearchQueue,
-    searchPending, setSearchPending, admin, selected, handleMatchSelected, selectedPending,
-    setSelectedPending, handleBulkApprove, getSkillColor, myProfile, manualPreviews, autoMatches, toggleSelect,
-    togglePause, openAdminEditPlayer, refresh, handleApproveProcess, handleRejectPlayer, runApi
+    activeTab,
+    state,
+    enableNotify,
+    queueSubTab,
+    setQueueSubTab,
+    searchQueue,
+    setSearchQueue,
+    searchPending,
+    setSearchPending,
+    admin,
+    selected,
+    handleMatchSelected,
+    selectedPending,
+    setSelectedPending,
+    handleBulkApprove,
+    getSkillColor,
+    myProfile,
+    manualPreviews,
+    autoMatches,
+    toggleSelect,
+    togglePause,
+    handleReorderPlayer,
+    openAdminEditPlayer,
+    handleAdminCheckout,
+    handleApproveProcess,
+    handleRejectPlayer,
   } = props;
 
+  if (activeTab !== 'queue') return null;
+
+  const hasAnnouncement = !!(state?.announcement && enableNotify);
+  const waitingList = state?.waiting || [];
+  const pendingList = state?.pending || [];
+
+  const filteredWaiting = waitingList.filter((p: any) =>
+    `${p.name} ${p.id}`.toLowerCase().includes(searchQueue.toLowerCase())
+  );
+  const filteredPending = pendingList.filter((p: any) =>
+    `${p.name} ${p.id}`.toLowerCase().includes(searchPending.toLowerCase())
+  );
+
+  const currentSearch = queueSubTab === 'waiting' ? searchQueue : searchPending;
+  const setCurrentSearch = queueSubTab === 'waiting' ? setSearchQueue : setSearchPending;
+
+  const manualPreviewIds = new Set(
+    (manualPreviews || []).flatMap((m: any) => m.teams.flat().map((ap: any) => String(ap.id)))
+  );
+  const autoPreviewIds = new Set(
+    (autoMatches || []).flatMap((m: any) => m.teams.flat().map((ap: any) => String(ap.id)))
+  );
+
+  const allPendingSelected =
+    filteredPending.length > 0 &&
+    filteredPending.every((p: any) => selectedPending.includes(p.id));
+
   return (
-        <div className={activeTab === 'queue' ? 'block animate-in fade-in slide-in-from-bottom-4 duration-300' : 'hidden'}>
-          <div className={`sticky ${showNav && !state?.announcement ? 'top-[56px]' : state?.announcement && showNav ? 'top-[92px]' : state?.announcement && !showNav ? 'top-[36px]' : 'top-0'} bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-md pt-3 pb-2 z-40 transition-all duration-300 border-b border-slate-200/50 dark:border-slate-800/50`}>
-             
-             <div className="flex p-1 bg-slate-200/50 dark:bg-slate-800/50 rounded-xl mb-3 gap-1 shadow-inner max-w-sm mx-auto">
-                <button onClick={()=>setQueueSubTab('waiting')} className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${queueSubTab==='waiting' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}><Users className="w-4 h-4"/> คิวรอเล่น ({(state?.waiting||[]).length})</button>
-                <button onClick={()=>setQueueSubTab('pending')} className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all relative flex items-center justify-center gap-1.5 ${queueSubTab==='pending' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
-                  <UserPlus className="w-4 h-4"/> รออนุมัติ 
-                  {(state?.pending||[]).length > 0 && <span className="bg-red-500 text-white text-[8px] px-1.5 py-0.5 rounded-full ml-1 animate-pulse shadow-sm">{(state?.pending||[]).length}</span>}
-                </button>
-             </div>
+    <div className="animate-in fade-in duration-200 pb-8">
+      {/* Sticky Controls Header */}
+      <div
+        className={`sticky ${
+          hasAnnouncement ? 'top-[92px]' : 'top-[56px]'
+        } bg-[#f4f7f6]/95 dark:bg-[#090e14]/95 backdrop-blur-lg pt-3 pb-3 z-40 border-b border-slate-200/70 dark:border-slate-800/70 space-y-2.5`}
+      >
+        {/* Sub-tab Segmented Control */}
+        <div className="grid grid-cols-2 p-1 bg-slate-200/70 dark:bg-slate-800/80 rounded-2xl gap-1">
+          <button
+            onClick={() => setQueueSubTab('waiting')}
+            className={`py-2.5 text-xs font-extrabold rounded-xl transition-all flex items-center justify-center gap-1.5 ${
+              queueSubTab === 'waiting'
+                ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            <span>คิวรอเล่น ({waitingList.length})</span>
+          </button>
 
-             <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                <input type="text" placeholder="ค้นหาชื่อ..." value={queueSubTab === 'waiting' ? searchQueue : searchPending} onChange={(e) => queueSubTab === 'waiting' ? setSearchQueue(e.target.value) : setSearchPending(e.target.value)} className="w-full pl-9 pr-3 py-3 border border-slate-300 dark:border-slate-700 rounded-xl text-sm shadow-sm outline-none bg-white dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-blue-500 transition-all"/>
-             </div>
-             
-             {admin && selected.length > 0 && queueSubTab === 'waiting' && (
-                <button onClick={handleMatchSelected} className="w-full mt-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-sm font-bold py-3 rounded-xl shadow-md active:scale-95 transition flex items-center justify-center gap-2 animate-in slide-in-from-top-2">
-                  <Users className="w-4 h-4"/> จัดทีมลงสนาม/ต่อคิวถัดไป ({selected.length}/4)
-                </button>
-             )}
-
-             {admin && selectedPending.length > 0 && queueSubTab === 'pending' && (
-                <button onClick={handleBulkApprove} className="w-full mt-2 bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white text-sm font-bold py-3 rounded-xl shadow-md active:scale-95 transition flex items-center justify-center gap-2 animate-in slide-in-from-top-2">
-                  <CheckCircle2 className="w-4 h-4"/> อนุมัติที่เลือก ({selectedPending.length} รายการ)
-                </button>
-             )}
-          </div>
-
-          <div className="space-y-2 pb-10 pt-2">
-            {queueSubTab === 'waiting' ? (
-              (state?.waiting || []).length === 0 ? <div className="text-center py-10 text-slate-400 font-bold text-sm flex flex-col items-center gap-2"><Users className="w-10 h-10 opacity-30"/> ไม่มีคิวรอ</div> 
-              : (state?.waiting || []).filter((p: any) => p.name.toLowerCase().includes(searchQueue.toLowerCase())).map((p: any, i: number) => {
-                const isSel = selected.includes(p.id); const isMe = p.id === myProfile?.id; const isPaused = p.name.includes('(พัก)'); const selIndex = selected.indexOf(p.id); const teamBadge = selIndex !== -1 ? (selIndex < 2 ? <span className="bg-blue-600 text-white text-[9px] px-1.5 py-0.5 rounded shadow-sm">Team A</span> : <span className="bg-red-600 text-white text-[9px] px-1.5 py-0.5 rounded shadow-sm">Team B</span>) : null;
-                
-                const isManualPrev = manualPreviews.flatMap((m: any) => m.teams.flat().map((ap: any) => ap.id)).includes(p.id);
-                const isAutoPrev = autoMatches.flatMap((m: any) => m.teams.flat().map((ap: any) => ap.id)).includes(p.id);
-                const inPreviewStatus = isManualPrev ? 'จับคู่แล้ว' : isAutoPrev ? 'รอการยืนยัน' : null;
-
-              return (
-  <div
-    key={p.id}
-    onClick={() => {
-      if (inPreviewStatus === 'จับคู่แล้ว') return;
-      toggleSelect(p.id);
-    }}
-    className={`
-      p-3.5 rounded-2xl border
-      flex items-center justify-between gap-3
-      transition-all
-      ${
-        inPreviewStatus === 'จับคู่แล้ว'
-          ? 'cursor-not-allowed opacity-70'
-          : 'cursor-pointer hover:shadow-md'
-      }
-      ${
-        isSel
-          ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/30 shadow-md ring-1 ring-blue-400/50'
-          : isPaused
-          ? 'border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 opacity-60'
-          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm'
-      }
-    `}
-  >
-    {/* Left: Player Info */}
-    <div className="flex items-center gap-3 min-w-0 flex-1">
-      <div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-black shadow-md shrink-0 ${getSkillColor(Math.ceil(p.skill))}`}>
-        {p.name.charAt(0)}
-      </div>
-
-      <div className="min-w-0">
-        <div className="text-sm font-black text-slate-800 dark:text-white flex items-center gap-2 flex-wrap">
-          <span className={isPaused ? 'line-through truncate' : 'truncate'}>
-            {p.name}
-          </span>
-
-          {teamBadge}
-
-          {p.playCount > 0 && (
-            <span className="bg-slate-200 dark:bg-slate-700 text-[9px] px-1.5 py-0.5 rounded-md text-slate-600 dark:text-slate-300 font-mono shadow-inner">
-              {p.playCount}P
-            </span>
-          )}
-
-          {isMe && (
-            <span className="text-[9px] bg-amber-400 text-white font-bold px-1.5 py-0.5 rounded shadow-sm">
-              YOU
-            </span>
-          )}
+          <button
+            onClick={() => setQueueSubTab('pending')}
+            className={`py-2.5 text-xs font-extrabold rounded-xl transition-all flex items-center justify-center gap-1.5 ${
+              queueSubTab === 'pending'
+                ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>รออนุมัติ</span>
+            {pendingList.length > 0 && (
+              <span className="bg-rose-500 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-full leading-none">
+                {pendingList.length}
+              </span>
+            )}
+          </button>
         </div>
 
-        <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-          <span className="text-[10px] text-slate-400 font-mono font-bold">
-            คิวที่ {i + 1} • Lv {Math.ceil(p.skill)}
-          </span>
-
-          {inPreviewStatus && (
-            <span
-              className={`
-                text-[9px] px-1.5 py-0.5 rounded shadow-sm font-bold flex items-center gap-1
-                ${
-                  inPreviewStatus === 'จับคู่แล้ว'
-                    ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300'
-                    : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300'
-                }
-              `}
+        {/* Search Bar */}
+        <div className="relative">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+          <input
+            type="text"
+            placeholder={
+              queueSubTab === 'waiting'
+                ? 'ค้นหาชื่อหรือรหัสพนักงานในคิว...'
+                : 'ค้นหาชื่อหรือรหัสผู้รออนุมัติ...'
+            }
+            value={currentSearch}
+            onChange={(e) => setCurrentSearch(e.target.value)}
+            className="w-full pl-10 pr-9 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm outline-none bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 focus:ring-2 focus:ring-emerald-500 transition shadow-sm"
+          />
+          {currentSearch && (
+            <button
+              onClick={() => setCurrentSearch('')}
+              aria-label="ล้างคำค้นหา"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-700 dark:text-slate-400 flex items-center justify-center"
             >
-              <Eye className="w-3 h-3" />
-              {inPreviewStatus}
-            </span>
+              <X className="w-3.5 h-3.5" />
+            </button>
           )}
         </div>
-      </div>
-    </div>
 
-    {/* Right: Admin Actions */}
-    <div className="flex gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
-      {admin && (
-        <button
-          onClick={() => togglePause(p)}
-          className="w-8 h-8 bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400 rounded-lg flex items-center justify-center text-xs active:scale-90 transition shadow-sm border border-amber-100 dark:border-amber-800"
-        >
-          {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
-        </button>
-      )}
+        {/* Admin Bulk Action Bars */}
+        {admin && selected.length > 0 && queueSubTab === 'waiting' && (
+          <button
+            onClick={handleMatchSelected}
+            className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold py-3 rounded-xl shadow-sm active:scale-[0.99] transition flex items-center justify-center gap-2"
+          >
+            <Users className="w-4 h-4" />
+            จัดทีมแทรกคิวถัดไป ({selected.length}/4 คน)
+          </button>
+        )}
 
-      {admin && (
-        <button
-          onClick={() => openAdminEditPlayer(p)}
-          className="w-8 h-8 bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 rounded-lg flex items-center justify-center text-xs active:scale-90 transition shadow-sm border border-blue-100 dark:border-blue-800"
-        >
-          <Edit3 className="w-4 h-4" />
-        </button>
-      )}
+        {admin && queueSubTab === 'pending' && filteredPending.length > 0 && (
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (allPendingSelected) {
+                  setSelectedPending([]);
+                } else {
+                  setSelectedPending(filteredPending.map((p: any) => p.id));
+                }
+              }}
+              className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
+            >
+              {allPendingSelected ? 'ยกเลิกเลือกทั้งหมด' : `เลือกทั้งหมด (${filteredPending.length})`}
+            </button>
 
-      {admin && (
-        <button
-          onClick={async () => {
-            await fetch('/api/checkout', {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ id: p.id }),
-            });
-
-            refresh(false);
-          }}
-          className="w-8 h-8 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 rounded-lg flex items-center justify-center text-xs active:scale-90 transition shadow-sm border border-red-100 dark:border-red-800"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      )}
-    </div>
-  </div>
-);
-              })
-            ) : (
-              (state?.pending || []).length === 0 ? <div className="text-center py-10 text-slate-400 font-bold text-sm flex flex-col items-center gap-2"><UserCheck className="w-10 h-10 opacity-30"/> ไม่มีรายการรออนุมัติ</div> 
-              : (state?.pending || []).filter((p: any) => p.name.toLowerCase().includes(searchPending.toLowerCase())).map((p: any) => (
-                  <div key={p.id} className={`p-3.5 rounded-2xl border ${selectedPending.includes(p.id) ? 'border-green-400 bg-green-50 dark:bg-green-900/20' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800'} shadow-sm flex items-center justify-between transition-all animate-in slide-in-from-right-4 mb-2`}>
-                    <div className="flex items-center gap-3">
-                      {admin && (
-                         <div className="flex items-center justify-center w-6 h-6 border-2 border-slate-300 rounded cursor-pointer" onClick={(e) => {
-                           if(!selectedPending.includes(p.id)) setSelectedPending((prev: any) => [...prev, p.id]);
-                           else setSelectedPending((prev: any) => prev.filter((id: any) => id !== p.id));
-                         }}>
-                            {selectedPending.includes(p.id) && <Check className="w-4 h-4 text-green-500" />}
-                         </div>
-                      )}
-                      <div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-black shadow-md ${getSkillColor(Math.ceil(p.skill))}`}>{p.name.charAt(0)}</div>
-                      <div>
-                        <div className="text-sm font-black text-slate-800 dark:text-white flex items-center gap-2">{p.name} {(!p.playCount || p.playCount === 0 || !p.timestamp) && <span className="bg-amber-100 text-amber-600 text-[8px] px-1 rounded uppercase font-bold shadow-sm">New</span>}</div>
-                        <div className="text-[10px] text-slate-400 font-mono mt-0.5 font-bold">Lv {Math.ceil(p.skill)} • ID: {p.id}</div>
-                      </div>
-                    </div>
-                    {admin && (
-                      <div className="flex gap-2">
-                         <button onClick={()=>handleApproveProcess(p)} className="bg-green-600 hover:bg-green-500 text-white px-3 py-1.5 rounded-xl text-xs font-bold shadow-md active:scale-95 transition flex items-center gap-1"><Check className="w-3.5 h-3.5"/> Approve</button>
-                         <button onClick={()=>handleRejectPlayer(p.id)} className="bg-red-50 hover:bg-red-100 text-red-600 px-3 py-1.5 rounded-xl text-xs font-bold active:scale-95 transition shadow-sm border border-red-100"><X className="w-3.5 h-3.5"/></button>
-                      </div>
-                    )}
-                  </div>
-              ))
+            {selectedPending.length > 0 && (
+              <button
+                onClick={handleBulkApprove}
+                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold py-2.5 rounded-xl shadow-sm active:scale-[0.99] transition flex items-center justify-center gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                อนุมัติที่เลือก ({selectedPending.length} คน)
+              </button>
             )}
           </div>
-        </div>
-  )
+        )}
+      </div>
+
+      {/* Player List */}
+      <div className="space-y-2.5 pt-3">
+        {queueSubTab === 'waiting' ? (
+          waitingList.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/60 dark:bg-slate-900/40 py-12 text-center flex flex-col items-center gap-2">
+              <Users className="w-9 h-9 text-slate-300 dark:text-slate-600" />
+              <p className="text-sm font-bold text-slate-600 dark:text-slate-300">ยังไม่มีผู้เล่นรอคิว</p>
+              <p className="text-xs text-slate-400 dark:text-slate-500">รายชื่อที่อนุมัติแล้วจะมาแสดงเรียงลำดับที่นี่</p>
+            </div>
+          ) : filteredWaiting.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/60 dark:bg-slate-900/40 py-10 text-center">
+              <p className="text-sm font-bold text-slate-600 dark:text-slate-300">ไม่พบผู้เล่น "{searchQueue}"</p>
+            </div>
+          ) : (
+            filteredWaiting.map((p: any, i: number) => {
+              const originalIdx = waitingList.findIndex((wp: any) => wp.id === p.id);
+              const rank = originalIdx !== -1 ? originalIdx + 1 : i + 1;
+              const isSel = selected.includes(p.id);
+              const isMe = p.id === myProfile?.id;
+              const isPaused = Boolean(p.isPaused || p.is_paused || String(p.name || '').includes('(พัก)'));
+              const displayName = String(p.name || '').replace(/\s*\(พัก\)\s*/g, '').trim();
+              const playCount = Number(p.playCount ?? p.play_count ?? 0);
+              const selIndex = selected.indexOf(p.id);
+              const teamBadge =
+                selIndex !== -1 ? (
+                  selIndex < 2 ? (
+                    <span className="bg-sky-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
+                      Team A
+                    </span>
+                  ) : (
+                    <span className="bg-rose-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
+                      Team B
+                    </span>
+                  )
+                ) : null;
+
+              const isManualPrev = manualPreviewIds.has(String(p.id));
+              const isAutoPrev = autoPreviewIds.has(String(p.id));
+              const inPreviewStatus = isManualPrev ? 'จับคู่แล้ว' : isAutoPrev ? 'คิวถัดไป' : null;
+
+              return (
+                <div
+                  key={p.id}
+                  onClick={() => {
+                    if (!admin || isPaused || inPreviewStatus === 'จับคู่แล้ว') return;
+                    toggleSelect(p.id);
+                  }}
+                  className={`p-3.5 rounded-2xl border flex items-center justify-between gap-2.5 transition-all ${
+                    admin && !isPaused && inPreviewStatus !== 'จับคู่แล้ว'
+                      ? 'cursor-pointer hover:border-emerald-300 dark:hover:border-emerald-700'
+                      : ''
+                  } ${inPreviewStatus === 'จับคู่แล้ว' ? 'opacity-85' : ''} ${
+                    isSel
+                      ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/35 ring-1 ring-emerald-400/50'
+                      : isPaused
+                      ? 'border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/50 opacity-65'
+                      : isMe
+                      ? 'border-amber-300 dark:border-amber-700/70 bg-amber-50/40 dark:bg-amber-950/20 shadow-soft'
+                      : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-soft'
+                  }`}
+                >
+                  {/* Left: Rank + Avatar + Info */}
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <span className="text-xs font-extrabold text-slate-400 dark:text-slate-500 w-6 text-center tabular-nums shrink-0">
+                      #{rank}
+                    </span>
+
+                    <div
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center text-sm font-extrabold shrink-0 shadow-sm ${getSkillColor(
+                        Math.ceil(p.skill)
+                      )}`}
+                    >
+                      {displayName.charAt(0).toUpperCase()}
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                        <span className={isPaused ? 'line-through truncate text-slate-500' : 'truncate'}>
+                          {displayName}
+                        </span>
+                        {isPaused && (
+                          <span className="text-[10px] bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-bold px-1.5 py-0.5 rounded-md">
+                            พักคิว
+                          </span>
+                        )}
+                        {teamBadge}
+                        {isMe && (
+                          <span className="text-[10px] bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 font-extrabold px-1.5 py-0.5 rounded-md">
+                            คุณ
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                          Lv {formatSkill(p.skill)}
+                        </span>
+                        {playCount > 0 && (
+                          <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                            {playCount} เกม
+                          </span>
+                        )}
+                        {inPreviewStatus && (
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded-full font-bold inline-flex items-center gap-1 ${
+                              inPreviewStatus === 'จับคู่แล้ว'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                : 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300'
+                            }`}
+                          >
+                            <Eye className="w-3 h-3" />
+                            {inPreviewStatus}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right: Admin Actions */}
+                  {admin && (
+                    <div className="flex gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                      {handleReorderPlayer && !searchQueue && (
+                        <>
+                          <button
+                            onClick={() => handleReorderPlayer(p.id, 'up')}
+                            disabled={originalIdx <= 0}
+                            title="เลื่อนคิวขึ้น"
+                            aria-label={`เลื่อน ${displayName} ขึ้น`}
+                            className="w-7 h-8 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-30 text-slate-600 dark:text-slate-300 rounded-lg flex items-center justify-center active:scale-95 transition"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => handleReorderPlayer(p.id, 'down')}
+                            disabled={originalIdx >= waitingList.length - 1}
+                            title="เลื่อนคิวลง"
+                            aria-label={`เลื่อน ${displayName} ลง`}
+                            className="w-7 h-8 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-30 text-slate-600 dark:text-slate-300 rounded-lg flex items-center justify-center active:scale-95 transition"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+
+                      <button
+                        onClick={() => togglePause(p)}
+                        title={isPaused ? 'กลับเข้าคิว' : 'พักคิวชั่วคราว'}
+                        aria-label={isPaused ? `ให้ ${displayName} กลับเข้าคิว` : `พักคิว ${displayName}`}
+                        className="w-8 h-8 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 rounded-xl flex items-center justify-center active:scale-95 transition border border-amber-200/70 dark:border-amber-800/60"
+                      >
+                        {isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                      </button>
+
+                      <button
+                        onClick={() => openAdminEditPlayer(p)}
+                        title="แก้ไขข้อมูลผู้เล่น"
+                        aria-label={`แก้ไข ${displayName}`}
+                        className="w-8 h-8 bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/60 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 rounded-xl flex items-center justify-center active:scale-95 transition border border-sky-200/70 dark:border-sky-800/60"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+
+                      <button
+                        onClick={() => handleAdminCheckout(p)}
+                        title="นำออกจากคิว"
+                        aria-label={`นำ ${displayName} ออกจากคิว`}
+                        className="w-8 h-8 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 rounded-xl flex items-center justify-center active:scale-95 transition border border-rose-200/70 dark:border-rose-800/60"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )
+        ) : pendingList.length === 0 ? (
+          <div className="rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/60 dark:bg-slate-900/40 py-12 text-center flex flex-col items-center gap-2">
+            <UserCheck className="w-9 h-9 text-slate-300 dark:text-slate-600" />
+            <p className="text-sm font-bold text-slate-600 dark:text-slate-300">ไม่มีรายการรออนุมัติ</p>
+            <p className="text-xs text-slate-400 dark:text-slate-500">คำขอ Check In ใหม่จะปรากฏที่นี่</p>
+          </div>
+        ) : filteredPending.length === 0 ? (
+          <div className="rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/60 dark:bg-slate-900/40 py-10 text-center">
+            <p className="text-sm font-bold text-slate-600 dark:text-slate-300">ไม่พบผู้เล่น "{searchPending}"</p>
+          </div>
+        ) : (
+          filteredPending.map((p: any) => {
+            const isChecked = selectedPending.includes(p.id);
+            return (
+              <div
+                key={p.id}
+                className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 transition-all ${
+                  isChecked
+                    ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/35'
+                    : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-soft'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  {admin && (
+                    <button
+                      type="button"
+                      aria-label={`เลือก ${p.name}`}
+                      onClick={() => {
+                        if (!isChecked) setSelectedPending((prev: any) => [...prev, p.id]);
+                        else setSelectedPending((prev: any) => prev.filter((id: any) => id !== p.id));
+                      }}
+                      className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center shrink-0 transition ${
+                        isChecked
+                          ? 'bg-emerald-600 border-emerald-600 text-white'
+                          : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800'
+                      }`}
+                    >
+                      {isChecked && <Check className="w-3.5 h-3.5" />}
+                    </button>
+                  )}
+
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center text-sm font-extrabold shrink-0 shadow-sm ${getSkillColor(
+                      Math.ceil(p.skill)
+                    )}`}
+                  >
+                    {p.name.charAt(0).toUpperCase()}
+                  </div>
+
+                  <div className="min-w-0">
+                    <div className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                      <span className="truncate">{p.name}</span>
+                      {(!p.playCount || p.playCount === 0) && (
+                        <span className="bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[10px] px-1.5 py-0.5 rounded-md font-bold">
+                          ใหม่
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
+                      Lv {formatSkill(p.skill)} · ID {p.id}
+                    </div>
+                  </div>
+                </div>
+
+                {admin && (
+                  <div className="flex gap-1.5 shrink-0">
+                    <button
+                      onClick={() => handleApproveProcess(p)}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-xl text-xs font-bold shadow-sm active:scale-95 transition flex items-center gap-1"
+                    >
+                      <Check className="w-3.5 h-3.5" /> อนุมัติ
+                    </button>
+                    <button
+                      onClick={() => handleRejectPlayer(p.id)}
+                      aria-label={`ปฏิเสธ ${p.name}`}
+                      className="bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 px-2.5 py-2 rounded-xl active:scale-95 transition border border-rose-200/70 dark:border-rose-800/60"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
 }
