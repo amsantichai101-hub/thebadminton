@@ -17,25 +17,285 @@ body {
 }
 
 body {
-  @apply bg-[#f4f7f6] text-slate-800 antialiased selection:bg-emerald-200 selection:text-emerald-950;
+  @apply bg-[#f4f8ff] text-slate-900 antialiased selection:bg-blue-200 selection:text-blue-950;
   font-size: 14px;
 }
 
 .dark body {
-  @apply bg-[#090e14] text-slate-100 selection:bg-emerald-800 selection:text-emerald-50;
+  @apply bg-[#050b18] text-slate-100 selection:bg-blue-500/30 selection:text-blue-100;
 }
 
-/* Subtle badminton court surface mesh */
+/* =========================================================
+   Apple Blue & White Surfaces (GPU-Light, 60fps Mobile Safe)
+   ========================================================= */
+
 .court-surface {
-  background-image:
-    radial-gradient(circle at 12% 0%, rgba(16, 185, 129, 0.08), transparent 40%),
-    radial-gradient(circle at 88% 8%, rgba(14, 165, 233, 0.06), transparent 36%);
+  background:
+    radial-gradient(900px 460px at 12% -6%, rgba(37, 99, 235, 0.09), transparent 58%),
+    radial-gradient(760px 420px at 88% 4%, rgba(14, 165, 233, 0.09), transparent 55%),
+    linear-gradient(180deg, #ffffff 0%, #f4f8ff 48%, #edf4ff 100%);
 }
 
 .dark .court-surface {
-  background-image:
-    radial-gradient(circle at 12% 0%, rgba(16, 185, 129, 0.11), transparent 42%),
-    radial-gradient(circle at 88% 8%, rgba(56, 189, 248, 0.07), transparent 38%);
+  background:
+    radial-gradient(960px 500px at 12% -8%, rgba(37, 99, 235, 0.2), transparent 56%),
+    radial-gradient(840px 460px at 88% 6%, rgba(14, 165, 233, 0.14), transparent 54%),
+    linear-gradient(180deg, #050b18 0%, #081226 55%, #050a16 100%);
+}
+
+/* Lightweight Apple Elevated Card (Zero per-card backdrop-filter jank!) */
+.apple-glass {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 251, 255, 0.92) 100%);
+  border: 1px solid rgba(191, 219, 254, 0.72);
+  box-shadow:
+    0 10px 28px -12px rgba(30, 64, 175, 0.13),
+    0 2px 6px -2px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+.dark .apple-glass {
+  background: linear-gradient(160deg, rgba(16, 28, 51, 0.92) 0%, rgba(10, 19, 36, 0.88) 100%);
+  border: 1px solid rgba(147, 197, 253, 0.14);
+  box-shadow:
+    0 16px 34px -14px rgba(0, 0, 0, 0.65),
+    0 2px 8px -2px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+/* Luminous Active Court Card (Royal Blue Glow) */
+.apple-court-live {
+  border-color: rgba(37, 99, 235, 0.42);
+  box-shadow:
+    0 14px 32px -12px rgba(37, 99, 235, 0.24),
+    0 0 0 1px rgba(59, 130, 246, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.dark .apple-court-live {
+  border-color: rgba(96, 165, 250, 0.42);
+  box-shadow:
+    0 18px 38px -12px rgba(37, 99, 235, 0.36),
+    0 0 22px -8px rgba(56, 189, 248, 0.26),
+    inset 0 1px 0 rgba(191, 219, 254, 0.2);
+}
+
+/* Confirmed Queue Glow (Deep Cobalt Blue) */
+.apple-queue-confirmed {
+  border-color: rgba(37, 99, 235, 0.36);
+  box-shadow:
+    0 12px 26px -12px rgba(37, 99, 235, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.dark .apple-queue-confirmed {
+  border-color: rgba(96, 165, 250, 0.32);
+  box-shadow:
+    0 16px 34px -14px rgba(37, 99, 235, 0.3),
+    inset 0 1px 0 rgba(191, 219, 254, 0.16);
+}
+
+/* Auto Queue Glow (Luminous Sky Blue) */
+.apple-queue-auto {
+  border-color: rgba(56, 189, 248, 0.36);
+  box-shadow:
+    0 12px 26px -12px rgba(14, 165, 233, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.dark .apple-queue-auto {
+  border-color: rgba(56, 189, 248, 0.28);
+  box-shadow:
+    0 16px 34px -14px rgba(14, 165, 233, 0.26),
+    inset 0 1px 0 rgba(186, 230, 253, 0.15);
+}
+
+/* Floating iOS Dock (Only fixed chrome uses backdrop-filter for silky 60fps) */
+.apple-dock {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(244, 248, 255, 0.84) 100%);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(219, 234, 254, 0.95);
+  box-shadow:
+    0 14px 32px -10px rgba(30, 64, 175, 0.2),
+    0 4px 10px -4px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+.dark .apple-dock {
+  background: linear-gradient(180deg, rgba(14, 25, 46, 0.88) 0%, rgba(8, 16, 32, 0.9) 100%);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(147, 197, 253, 0.16);
+  box-shadow:
+    0 18px 38px -10px rgba(0, 0, 0, 0.72),
+    0 0 20px -8px rgba(37, 99, 235, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* Virtualized scrolling optimization for long player queues */
+.queue-row-opt {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
+}
+
+/* =========================================================
+   Zero-Blur GPU-Only Ambient Background Orbs (No filter:blur!)
+   ========================================================= */
+
+.ambient-orb {
+  position: absolute;
+  border-radius: 9999px;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+  contain: strict;
+}
+
+.ambient-orb-blue {
+  width: 520px;
+  height: 520px;
+  top: -160px;
+  left: -130px;
+  background: radial-gradient(circle, rgba(37, 99, 235, 0.16) 0%, rgba(59, 130, 246, 0.06) 42%, transparent 70%);
+  animation: orbFloatA 26s ease-in-out infinite;
+}
+
+.dark .ambient-orb-blue {
+  background: radial-gradient(circle, rgba(37, 99, 235, 0.26) 0%, rgba(59, 130, 246, 0.09) 42%, transparent 70%);
+}
+
+.ambient-orb-sky {
+  width: 480px;
+  height: 480px;
+  top: 10%;
+  right: -150px;
+  background: radial-gradient(circle, rgba(14, 165, 233, 0.15) 0%, rgba(56, 189, 248, 0.05) 44%, transparent 70%);
+  animation: orbFloatB 30s ease-in-out infinite;
+}
+
+.dark .ambient-orb-sky {
+  background: radial-gradient(circle, rgba(14, 165, 233, 0.22) 0%, rgba(56, 189, 248, 0.08) 44%, transparent 70%);
+}
+
+.ambient-orb-indigo {
+  width: 460px;
+  height: 460px;
+  bottom: -160px;
+  left: 32%;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.1) 0%, rgba(37, 99, 235, 0.04) 44%, transparent 70%);
+  animation: orbFloatC 32s ease-in-out infinite;
+}
+
+.dark .ambient-orb-indigo {
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.18) 0%, rgba(37, 99, 235, 0.07) 44%, transparent 70%);
+}
+
+@keyframes orbFloatA {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0);
+  }
+  50% {
+    transform: translate3d(40px, 28px, 0);
+  }
+}
+
+@keyframes orbFloatB {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0);
+  }
+  50% {
+    transform: translate3d(-36px, 32px, 0);
+  }
+}
+
+@keyframes orbFloatC {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0);
+  }
+  50% {
+    transform: translate3d(32px, -28px, 0);
+  }
+}
+
+@keyframes shuttleDriftA {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-10px, -12px, 0) rotate(4deg);
+  }
+}
+
+@keyframes shuttleDriftB {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(12px, -10px, 0) rotate(-5deg);
+  }
+}
+
+.shuttle-float-1 {
+  will-change: transform;
+  animation: shuttleDriftA 18s ease-in-out infinite;
+}
+
+.shuttle-float-2 {
+  will-change: transform;
+  animation: shuttleDriftB 21s ease-in-out infinite;
+}
+
+/* Soft luminous shimmer sweep on live match progress bars */
+@keyframes softShimmer {
+  0% {
+    transform: translate3d(-120%, 0, 0);
+  }
+  100% {
+    transform: translate3d(220%, 0, 0);
+  }
+}
+
+.apple-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.5), transparent);
+  will-change: transform;
+  animation: softShimmer 3.4s ease-in-out infinite;
+}
+
+/* Tactile Apple hover lift (desktop pointer devices only, zero touch lag) */
+@media (hover: hover) {
+  .apple-card-hover {
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease;
+  }
+  .apple-card-hover:hover {
+    transform: translateY(-2px);
+  }
+}
+
+/* Crisp Gold+Blue highlight for "You" (Static glow — zero frame repaint cost!) */
+.apple-me-glow {
+  box-shadow:
+    0 0 0 2px rgba(245, 158, 11, 0.9),
+    0 6px 18px -4px rgba(245, 158, 11, 0.38) !important;
+}
+
+.dark .apple-me-glow {
+  box-shadow:
+    0 0 0 2px rgba(251, 191, 36, 0.95),
+    0 6px 20px -4px rgba(251, 191, 36, 0.45) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-orb,
+  .shuttle-float-1,
+  .shuttle-float-2,
+  .apple-shimmer::after {
+    animation: none !important;
+  }
+  .apple-card-hover:hover {
+    transform: none !important;
+  }
 }
 
 /* Safe area padding for mobile PWA */
@@ -43,18 +303,20 @@ body {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
-/* SweetAlert2 refined design-system parity */
+/* SweetAlert2 Apple Blue-White Glass parity */
 .swal2-popup:not(.swal2-toast) {
-  border-radius: 1.5rem !important;
+  border-radius: 1.75rem !important;
   font-family: var(--font-inter), var(--font-noto-thai), system-ui, sans-serif !important;
-  border: 1px solid rgba(148, 163, 184, 0.2) !important;
-  box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.25) !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  border: 1px solid rgba(191, 219, 254, 0.85) !important;
+  box-shadow: 0 24px 54px -14px rgba(30, 64, 175, 0.24) !important;
 }
 
 .dark .swal2-popup:not(.swal2-toast) {
-  background: #0f172a !important;
+  background: rgba(12, 22, 42, 0.96) !important;
   color: #f1f5f9 !important;
-  border-color: rgba(51, 65, 85, 0.8) !important;
+  border-color: rgba(147, 197, 253, 0.18) !important;
+  box-shadow: 0 28px 60px -16px rgba(0, 0, 0, 0.75) !important;
 }
 
 .dark .swal2-popup:not(.swal2-toast) .swal2-title {
@@ -68,14 +330,14 @@ body {
 .dark .swal2-popup:not(.swal2-toast) input,
 .dark .swal2-popup:not(.swal2-toast) select,
 .dark .swal2-popup:not(.swal2-toast) textarea {
-  background-color: #1e293b !important;
-  border-color: #334155 !important;
+  background-color: rgba(22, 36, 64, 0.9) !important;
+  border-color: rgba(147, 197, 253, 0.22) !important;
   color: #f8fafc !important;
 }
 
 .swal2-confirm,
 .swal2-cancel {
-  border-radius: 0.75rem !important;
+  border-radius: 0.875rem !important;
   font-weight: 700 !important;
 }
 

@@ -3,6 +3,7 @@ import {
   buildTodayHistoryFromLogs,
   invalidateStateCache,
   mapWaitingRow,
+  resolveNextWarmupPlayers,
   type MatchLogMini,
 } from '@/lib/stateCache';
 import { getBangkokDayRange, isWithinPlayWindow } from '@/lib/time';
@@ -251,6 +252,7 @@ export async function runServerAutoMatch(options?: {
 
   if (startedMatches.length > 0) {
     invalidateStateCache();
+    lastNextWaiting = await resolveNextWarmupPlayers(lastNextWaiting);
     try {
       await sendMatchStartNotifications(startedMatches, lastNextWaiting);
     } catch (err) {

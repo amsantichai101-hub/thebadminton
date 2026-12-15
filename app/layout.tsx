@@ -16,8 +16,8 @@ const notoSansThai = Noto_Sans_Thai({
 })
 
 export const metadata: Metadata = {
-  title: 'Badminton Club · คิวและสนามแบดมินตัน',
-  description: 'ระบบจัดคิวและจัดการสนามแบดมินตันแบบเรียลไทม์',
+  title: 'Badminton Club',
+  description: 'Queue & Court Management',
   manifest: '/manifest.json',
 }
 
@@ -26,8 +26,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: 'cover',
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f4f7f6' },
-    { media: '(prefers-color-scheme: dark)', color: '#090e14' },
+    { media: '(prefers-color-scheme: light)', color: '#2563eb' },
+    { media: '(prefers-color-scheme: dark)', color: '#050b18' },
   ],
 }
 

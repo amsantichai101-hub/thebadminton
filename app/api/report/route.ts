@@ -13,6 +13,7 @@ export const revalidate = 0;
 
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 20;
+const REGISTRY_CHUNK_SIZE = 200;
 
 type MatchLogRow = {
   ts: string;
@@ -25,17 +26,50 @@ type MatchLogRow = {
   duration?: number | null;
 };
 
+type RegistryLite = {
+  id: string;
+  name?: string | null;
+  latest_skill?: number | null;
+  type?: string | null;
+};
+
+type RegisteredPlayerReportRow = {
+  id: string;
+  name: string;
+  skill: number | null;
+  type: 'Emp' | 'Guest';
+  firstTime: string;
+  matchesPlayed: number;
+  totalMinutes: number;
+};
+
 function csvEscape(value: unknown): string {
   const str = String(value ?? '');
   const neutralized = /^[=+\-@]/.test(str) ? `'${str}` : str;
   return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
+function mapDisplaySkill(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return Math.max(1, Math.min(5, Math.ceil(num)));
+}
+
+function isStartAction(action?: string | null): boolean {
+  const s = String(action || '');
+  return s.toLowerCase().includes('start') || s.includes('ลงสนาม');
+}
+
+function isEndAction(action?: string | null): boolean {
+  const s = String(action || '');
+  return s.toLowerCase().includes('end') || s.includes('จบ');
+}
+
 function countUniqueMatches(logs: MatchLogRow[]): number {
   const keys = new Set<string>();
   for (const l of logs) {
-    const action = String(l.action || '');
-    if (action.toLowerCase().includes('start') || action.includes('ลงสนาม')) {
+    if (isStartAction(l.action)) {
       const key = l.match_group
         ? String(l.match_group)
         : `${l.court || ''}_${formatBangkokMinuteKey(l.ts)}`;
@@ -43,6 +77,12 @@ function countUniqueMatches(logs: MatchLogRow[]): number {
     }
   }
   return keys.size;
+}
+
+function resolvePlayerType(id: string, regType?: string | null): 'Emp' | 'Guest' {
+  if (regType === 'Guest') return 'Guest';
+  if (regType === 'Emp') return 'Emp';
+  return id.startsWith('9') && id.length >= 8 ? 'Guest' : 'Emp';
 }
 
 export async function GET(req: NextRequest) {
@@ -60,7 +100,7 @@ export async function GET(req: NextRequest) {
     if (playerId) {
       const { data, error } = await s
         .from('match_logs')
-        .select('ts, action, court, player_id, player_name, duration, match_group')
+        .select('ts, action, court, player_id, player_name, skill, duration, match_group')
         .eq('player_id', playerId)
         .gte('ts', startIso)
         .lte('ts', endIso)
@@ -75,14 +115,13 @@ export async function GET(req: NextRequest) {
         time: formatBangkokTime(l.ts),
         empno: l.player_id || '-',
         name: l.player_name || '-',
+        skill: mapDisplaySkill(l.skill),
         action: l.action || '-',
         court: l.court || '-',
         duration: Number(l.duration ?? 0),
       }));
 
-      const endMatchCount = validLogs.filter((l) =>
-        String(l.action || '').toLowerCase().includes('end')
-      ).length;
+      const endMatchCount = validLogs.filter((l) => isEndAction(l.action)).length;
       const startMatchCount = countUniqueMatches(validLogs);
 
       return NextResponse.json({
@@ -115,23 +154,114 @@ export async function GET(req: NextRequest) {
       if (data.length < PAGE_SIZE) break;
     }
 
-    const tableData = allLogs.map((l) => ({
-      ts: l.ts,
-      time: formatBangkokTime(l.ts),
-      empno: l.player_id || '-',
-      name: l.player_name || l.match_group || '-',
-      action: l.action || '-',
-      court: l.court || '-',
-      duration: Number(l.duration ?? 0),
-    }));
+    // Gather distinct player IDs from logs so we can enrich with player_registry (type + latest_skill)
+    const distinctIds = Array.from(
+      new Set(
+        allLogs
+          .map((l) => String(l.player_id ?? '').trim())
+          .filter(Boolean)
+      )
+    );
 
-    const csvLines = ['\uFEFFTime,EmpNo,Name,Action,Court,Duration'];
+    const regMap = new Map<string, RegistryLite>();
+    for (let i = 0; i < distinctIds.length; i += REGISTRY_CHUNK_SIZE) {
+      const chunk = distinctIds.slice(i, i + REGISTRY_CHUNK_SIZE);
+      const { data: regRows, error: regErr } = await s
+        .from('player_registry')
+        .select('id, name, latest_skill, type')
+        .in('id', chunk);
+
+      if (regErr) throw regErr;
+      for (const row of (regRows || []) as RegistryLite[]) {
+        if (row.id) regMap.set(String(row.id), row);
+      }
+    }
+
+    let endDurationSum = 0;
+    let endDurationCount = 0;
+
+    type PlayerAccum = {
+      id: string;
+      name: string;
+      latestLogSkill: number | null;
+      firstTs: string;
+      endCount: number;
+      startMatchKeys: Set<string>;
+      totalMinutes: number;
+    };
+
+    const playerAccumMap = new Map<string, PlayerAccum>();
+
+    const tableData = allLogs.map((l) => {
+      const pid = String(l.player_id ?? '').trim();
+      const reg = pid ? regMap.get(pid) : undefined;
+      const displayLv = mapDisplaySkill(l.skill ?? reg?.latest_skill);
+      const dur = Number(l.duration ?? 0);
+      const isEnd = isEndAction(l.action);
+      const isStart = isStartAction(l.action);
+
+      if (isEnd && Number.isFinite(dur) && dur > 0) {
+        endDurationSum += dur;
+        endDurationCount++;
+      }
+
+      if (pid) {
+        let acc = playerAccumMap.get(pid);
+        if (!acc) {
+          acc = {
+            id: pid,
+            name: String(l.player_name || reg?.name || '-').trim() || '-',
+            latestLogSkill: null,
+            firstTs: l.ts,
+            endCount: 0,
+            startMatchKeys: new Set<string>(),
+            totalMinutes: 0,
+          };
+          playerAccumMap.set(pid, acc);
+        } else if (l.player_name && String(l.player_name).trim()) {
+          acc.name = String(l.player_name).trim();
+        }
+
+        if (l.skill !== null && l.skill !== undefined) {
+          const numSkill = Number(l.skill);
+          if (Number.isFinite(numSkill) && numSkill > 0) {
+            acc.latestLogSkill = numSkill;
+          }
+        }
+        if (isEnd) {
+          acc.endCount++;
+          if (Number.isFinite(dur) && dur > 0) {
+            acc.totalMinutes += dur;
+          }
+        } else if (isStart) {
+          const mKey = l.match_group
+            ? String(l.match_group)
+            : `${l.court || ''}_${formatBangkokMinuteKey(l.ts)}`;
+          acc.startMatchKeys.add(mKey);
+        }
+      }
+
+      return {
+        ts: l.ts,
+        time: formatBangkokTime(l.ts),
+        empno: pid || '-',
+        name: l.player_name || l.match_group || '-',
+        skill: displayLv,
+        action: l.action || '-',
+        court: l.court || '-',
+        duration: Number.isFinite(dur) ? dur : 0,
+      };
+    });
+
+    // Single BOM UTF-8 CSV for match logs
+    const csvLines = ['\uFEFFTime,EmpNo,Name,Lv,Action,Court,Duration'];
     for (const r of tableData) {
       csvLines.push(
         [
           csvEscape(r.time),
           csvEscape(r.empno),
           csvEscape(r.name),
+          csvEscape(r.skill ?? ''),
           csvEscape(r.action),
           csvEscape(r.court),
           csvEscape(r.duration || ''),
@@ -139,7 +269,42 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    const registeredPlayers: RegisteredPlayerReportRow[] = Array.from(playerAccumMap.values())
+      .sort((a, b) => a.firstTs.localeCompare(b.firstTs) || a.id.localeCompare(b.id))
+      .map((acc) => {
+        const reg = regMap.get(acc.id);
+        const mappedSkill = mapDisplaySkill(reg?.latest_skill ?? acc.latestLogSkill);
+        const finalName = String(reg?.name || acc.name || '-').trim() || '-';
+        return {
+          id: acc.id,
+          name: finalName,
+          skill: mappedSkill,
+          type: resolvePlayerType(acc.id, reg?.type),
+          firstTime: formatBangkokTime(acc.firstTs),
+          matchesPlayed: acc.endCount > 0 ? acc.endCount : acc.startMatchKeys.size,
+          totalMinutes: Math.round(acc.totalMinutes),
+        };
+      });
+
+    // Single BOM UTF-8 CSV for daily registered players
+    const regCsvLines = ['\uFEFFEmployee ID,Name,Lv,Type,First Check-in,Matches,Minutes'];
+    for (const p of registeredPlayers) {
+      regCsvLines.push(
+        [
+          csvEscape(p.id),
+          csvEscape(p.name),
+          csvEscape(p.skill ?? ''),
+          csvEscape(p.type),
+          csvEscape(p.firstTime),
+          csvEscape(p.matchesPlayed),
+          csvEscape(p.totalMinutes),
+        ].join(',')
+      );
+    }
+
     const totalMatches = countUniqueMatches(allLogs);
+    const avgDuration =
+      endDurationCount > 0 ? Math.round(endDurationSum / endDurationCount) : 0;
     const uniquePlayers = new Set(
       allLogs
         .map((l) => String(l.player_id || l.player_name || '').trim())
@@ -149,8 +314,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       totalMatches,
       totalPlayers: uniquePlayers.size,
+      avgDuration,
       tableData,
       csv: `${csvLines.join('\n')}\n`,
+      registeredPlayers,
+      registeredCsv: `${regCsvLines.join('\n')}\n`,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Server error';

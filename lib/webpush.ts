@@ -8,6 +8,7 @@ export type PushPayload = {
   body: string;
   url?: string;
   vibrate?: number[];
+  tag?: string;
 };
 
 export type PushSendSummary = {
@@ -242,6 +243,7 @@ export async function sendPushToUsers(
         body: payload.body,
         url: payload.url || '/?tab=home',
         ...(payload.vibrate ? { vibrate: payload.vibrate } : {}),
+        ...(payload.tag ? { tag: payload.tag } : {}),
       }),
     });
   }
@@ -299,6 +301,7 @@ export async function broadcastPush(params: {
     body: params.message,
     url: params.url || '/?tab=home',
     vibrate: [500, 200, 500, 200, 1000],
+    tag: `broadcast-${Date.now()}`,
   });
 
   const tasks = validSubs.map((s) => ({
@@ -334,6 +337,7 @@ export async function sendMatchStartNotifications(
         body: `คุณ ${ps[i].name} & ${mate.name} vs ${opp1.name} & ${opp2.name} ไปลุยกันเลยที่คอร์ท ${match.court}`,
         url: '/?tab=home',
         vibrate: [300, 150, 300],
+        tag: `match-${match.court}`,
       });
     }
   }
@@ -345,6 +349,7 @@ export async function sendMatchStartNotifications(
       body: `คุณ ${p.name} ใกล้ถึงคิวของคุณแล้ว (คิวที่ ${idx + 1})`,
       url: '/?tab=queue',
       vibrate: [200, 100, 200],
+      tag: `warmup-${p.id}`,
     });
   });
 
@@ -369,6 +374,7 @@ export async function sendWarmupNotifications(
       body: `มีคอร์ทเพิ่งจบแมตช์! คุณ ${p.name} ใกล้ถึงคิวแล้ว (คิวที่ ${idx + 1}) กรุณาเตรียมตัวลุกขึ้นยืดเส้นได้เลย`,
       url: '/?tab=queue',
       vibrate: [200, 100, 200],
+      tag: `warmup-${p.id}`,
     });
   });
 

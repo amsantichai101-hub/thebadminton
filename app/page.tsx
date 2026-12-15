@@ -32,6 +32,9 @@ import QueueTab from '@/components/tabs/QueueTab'
 import AlertsTab from '@/components/tabs/AlertsTab'
 import ProfileTab from '@/components/tabs/ProfileTab'
 import FocusMode from '@/components/tabs/FocusMode'
+import { BadmintonBackdrop } from '@/components/ShuttlecockIcon'
+import MoodPickerModal from '@/components/MoodPickerModal'
+import { getSkillTheme, formatSkillValue } from '@/lib/skillTheme'
 
 const APP_VERSION = '3.0.0'
 const REALTIME_TABLES = [
@@ -144,6 +147,9 @@ export default function Home() {
   const [adminPinError, setAdminPinError] = useState<string | null>(null)
   const [isSubmittingPin, setIsSubmittingPin] = useState(false)
 
+  const [isMoodPickerOpen, setIsMoodPickerOpen] = useState(false)
+  const [isSavingMood, setIsSavingMood] = useState(false)
+
   const [showStaleSessionModal, setShowStaleSessionModal] = useState(false)
   const [swapSource, setSwapSource] = useState<{ matchId: string; playerId: string } | null>(null)
 
@@ -154,6 +160,7 @@ export default function Home() {
 
   const isConfirmingMatchRef = useRef(false)
   const prevStatusRef = useRef<string>('idle')
+  const lastSwPushAtRef = useRef<number>(0)
   const refreshInFlightRef = useRef<Promise<void> | null>(null)
   const refreshSeqRef = useRef(0)
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -218,20 +225,7 @@ export default function Home() {
   })()
 
   const getSkillColor = (skill: number | undefined) => {
-    switch (skill) {
-      case 1:
-        return 'bg-slate-500 text-white border-slate-600'
-      case 2:
-        return 'bg-emerald-600 text-white border-emerald-700'
-      case 3:
-        return 'bg-sky-600 text-white border-sky-700'
-      case 4:
-        return 'bg-rose-600 text-white border-rose-700'
-      case 5:
-        return 'bg-violet-600 text-white border-violet-700'
-      default:
-        return 'bg-slate-300 text-slate-800 border-slate-400'
-    }
+    return getSkillTheme(skill).avatar
   }
 
   const getMySkillLevel = () => {
@@ -437,25 +431,36 @@ export default function Home() {
   )
 
   const triggerNotification = useCallback(
-    async (title: string, body: string, vibratePattern: number[], targetTab?: 'home' | 'queue') => {
-      if (!enableNotifyRef.current) return
+    async (
+      title: string,
+      body: string,
+      vibratePattern: number[],
+      targetTab?: 'home' | 'queue',
+      opts?: { force?: boolean; skipOsWhenRecentPush?: boolean }
+    ) => {
+      if (!opts?.force && !enableNotifyRef.current) return
+
+      const recentSwPush =
+        Boolean(opts?.skipOsWhenRecentPush) && Date.now() - lastSwPushAtRef.current < 8000
 
       playAlertSound()
-      addNotification(title, body)
+      if (!recentSwPush) {
+        addNotification(title, body)
+      }
 
       try {
         if ('vibrate' in navigator) navigator.vibrate(vibratePattern)
       } catch {}
 
-      if ('Notification' in window && Notification.permission === 'granted') {
+      if (!recentSwPush && 'Notification' in window && Notification.permission === 'granted') {
         try {
-          // Use ServiceWorkerRegistration.showNotification first (required on Android Chrome)
           const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration('/') : null
           if (reg && 'showNotification' in reg) {
             await reg.showNotification(title, {
               body,
               icon: '/icon.png',
               badge: '/icon.png',
+              tag: `badminton-local-${targetTab || 'home'}`,
               data: { url: targetTab ? `/?tab=${targetTab}` : '/?tab=home' },
             })
           } else {
@@ -480,9 +485,9 @@ export default function Home() {
     [addNotification, handleTabClick]
   )
 
-  // Local status transition alerts (in-app / foreground)
+  // Local status transition alerts (foreground only; never fires on initial idle->state load)
   useEffect(() => {
-    if (!myProfile || !hasRealState || !state || !enableNotifyRef.current) return
+    if (!myProfile || !hasRealState || !state) return
 
     const isPlaying = amIPlaying
     const isInPreview = previewQueue.some((m) =>
@@ -495,13 +500,20 @@ export default function Home() {
     else if (isInPreview) currentStatus = 'preview'
     else if (isApproaching) currentStatus = 'approaching'
 
-    if (currentStatus !== prevStatusRef.current) {
+    // First real state load: record baseline status without blasting a notification on refresh
+    if (prevStatusRef.current === 'idle') {
+      prevStatusRef.current = currentStatus
+      return
+    }
+
+    if (currentStatus !== prevStatusRef.current && enableNotifyRef.current) {
       if (currentStatus === 'approaching' && prevStatusRef.current === 'waiting') {
         triggerNotification(
           'ใกล้ถึงคิวของคุณแล้ว!',
           'คุณอยู่ใน 8 คิวแรก เตรียมตัววอร์มร่างกายได้เลย',
           [200, 100, 200],
-          'queue'
+          'queue',
+          { skipOsWhenRecentPush: true }
         )
       } else if (
         currentStatus === 'preview' &&
@@ -512,19 +524,31 @@ export default function Home() {
           'ถึงคิวของคุณแล้ว!',
           'รายชื่อถูกจัดลงคิวถัดไปเตรียมลงสนาม กรุณาสแตนด์บาย',
           [300, 100, 300],
-          'home'
+          'home',
+          { skipOsWhenRecentPush: true }
         )
-      } else if (currentStatus === 'playing' && prevStatusRef.current !== 'idle') {
+      } else if (currentStatus === 'playing') {
         triggerNotification(
           `ลงสนามได้เลย · ${myActiveCourt?.court || ''}`,
           'ถึงรอบลงสนามของคุณแล้ว ตรวจสอบคู่แข่งที่หน้าสนาม',
           [400, 150, 400],
-          'home'
+          'home',
+          { skipOsWhenRecentPush: true }
         )
       }
       prevStatusRef.current = currentStatus
     }
   }, [state, hasRealState, myProfile, myWaitIndex, previewQueue, amIPlaying, myActiveCourt, triggerNotification])
+
+  // Auto-prune stale selected IDs when waiting queue updates (prevents ghost selection)
+  useEffect(() => {
+    if (selected.length === 0) return
+    const validIds = new Set(activeWaiting.map((p) => p.id))
+    const next = selected.filter((id) => validIds.has(id))
+    if (next.length !== selected.length) {
+      setSelected(next)
+    }
+  }, [activeWaiting, selected])
 
   // Initial load + Debounced Scoped Realtime + Adaptive Fallback Polling + SW push listener
   useEffect(() => {
@@ -546,10 +570,41 @@ export default function Home() {
       setNotifyPerm(Notification.permission)
     }
 
-    // Listen to Service Worker push messages to sync AlertsTab history
+    // Read initial ?tab= query param (used when tapping Web Push notifications)
+    try {
+      const initialTab = new URLSearchParams(window.location.search).get('tab')
+      if (
+        initialTab === 'home' ||
+        initialTab === 'queue' ||
+        initialTab === 'notifications' ||
+        initialTab === 'profile'
+      ) {
+        setActiveTab(initialTab)
+      }
+    } catch {}
+
+    // Listen to Service Worker push & click navigation messages
     const handleSwMessage = (event: MessageEvent) => {
       if (event.data?.type === 'PUSH_RECEIVED') {
+        lastSwPushAtRef.current = Date.now()
         addNotification(event.data.title || 'Badminton Club', event.data.body || '')
+        setCapsuleAlert({
+          title: event.data.title || 'Badminton Club',
+          body: event.data.body || '',
+          visible: true,
+          onClick: () => {
+            const targetUrl = String(event.data?.url || '')
+            if (targetUrl.includes('tab=queue')) setActiveTab('queue')
+            else setActiveTab('home')
+          },
+        })
+        setTimeout(() => setCapsuleAlert((prev) => ({ ...prev, visible: false })), 6000)
+      } else if (event.data?.type === 'NAVIGATE_TAB') {
+        const targetUrl = String(event.data?.url || '')
+        if (targetUrl.includes('tab=queue')) setActiveTab('queue')
+        else if (targetUrl.includes('tab=notifications')) setActiveTab('notifications')
+        else if (targetUrl.includes('tab=profile')) setActiveTab('profile')
+        else setActiveTab('home')
       }
     }
     if ('serviceWorker' in navigator) {
@@ -790,6 +845,56 @@ export default function Home() {
     }
   }
 
+  // Player Mood Badge handlers (realtime via system_config.PlayerMoods)
+  const updateMyMood = async (emoji: string, label: string) => {
+    if (!myProfile?.id) {
+      Toast.fire({ title: 'กรุณา Check In ก่อนตั้งป้ายอารมณ์' })
+      return
+    }
+    setIsSavingMood(true)
+    try {
+      const res = await fetch('/api/mood', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerId: myProfile.id, emoji, label }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data?.ok === false) {
+        Toast.fire({ title: data?.message || 'อัปเดตป้ายอารมณ์ไม่สำเร็จ' })
+        return
+      }
+      await refresh(false, true)
+      Toast.fire({ title: `ติดป้าย ${emoji}${label ? ` ${label}` : ''} แล้ว!` })
+    } catch {
+      Toast.fire({ title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ' })
+    } finally {
+      setIsSavingMood(false)
+    }
+  }
+
+  const clearMyMood = async () => {
+    if (!myProfile?.id) return
+    setIsSavingMood(true)
+    try {
+      const res = await fetch('/api/mood', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerId: myProfile.id, clear: true }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data?.ok === false) {
+        Toast.fire({ title: data?.message || 'ลบป้ายอารมณ์ไม่สำเร็จ' })
+        return
+      }
+      await refresh(false, true)
+      Toast.fire({ title: 'เอาป้ายอารมณ์ออกแล้ว' })
+    } catch {
+      Toast.fire({ title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ' })
+    } finally {
+      setIsSavingMood(false)
+    }
+  }
+
   const executePlayerSwap = async (targetMatchId: string, targetPlayerId: string) => {
     if (!admin || !swapSource) return
     const { matchId: sourceMatchId, playerId: sourcePlayerId } = swapSource
@@ -813,6 +918,13 @@ export default function Home() {
 
       const maxIdx = Math.max(sMatchIdx, tMatchIdx)
       const existingManualIds = new Set(manualPreviews.map((m) => m.matchId))
+      const upserts: Array<{
+        court_name: string
+        p1_id: string
+        p2_id: string
+        p3_id: string
+        p4_id: string
+      }> = []
 
       for (let i = 0; i < maxIdx; i++) {
         const m = allPreviews[i]
@@ -820,16 +932,12 @@ export default function Home() {
         if (!existingManualIds.has(m.matchId)) {
           const timeOffset = Date.now() - 10000 + i
           const newMatchId = `U-pinned-${timeOffset}-${Math.floor(Math.random() * 10000)}`
-          await fetch('/api/manual-queue', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              court_name: newMatchId,
-              p1_id: m.teams[0][0].id,
-              p2_id: m.teams[0][1].id,
-              p3_id: m.teams[1][0].id,
-              p4_id: m.teams[1][1].id,
-            }),
+          upserts.push({
+            court_name: newMatchId,
+            p1_id: m.teams[0][0].id,
+            p2_id: m.teams[0][1].id,
+            p3_id: m.teams[1][0].id,
+            p4_id: m.teams[1][1].id,
           })
         }
       }
@@ -885,32 +993,34 @@ export default function Home() {
             : tMatch.matchId
           : finalSMatchId
 
-      const r1 = await fetch('/api/manual-queue', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          court_name: finalSMatchId,
-          p1_id: sMatch.teams[0][0].id,
-          p2_id: sMatch.teams[0][1].id,
-          p3_id: sMatch.teams[1][0].id,
-          p4_id: sMatch.teams[1][1].id,
-        }),
+      upserts.push({
+        court_name: finalSMatchId,
+        p1_id: sMatch.teams[0][0].id,
+        p2_id: sMatch.teams[0][1].id,
+        p3_id: sMatch.teams[1][0].id,
+        p4_id: sMatch.teams[1][1].id,
       })
-      if (!r1.ok) throw new Error('Swap save failed')
 
       if (sourceMatchId !== targetMatchId) {
-        const r2 = await fetch('/api/manual-queue', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            court_name: finalTMatchId,
-            p1_id: tMatch.teams[0][0].id,
-            p2_id: tMatch.teams[0][1].id,
-            p3_id: tMatch.teams[1][0].id,
-            p4_id: tMatch.teams[1][1].id,
-          }),
+        upserts.push({
+          court_name: finalTMatchId,
+          p1_id: tMatch.teams[0][0].id,
+          p2_id: tMatch.teams[0][1].id,
+          p3_id: tMatch.teams[1][0].id,
+          p4_id: tMatch.teams[1][1].id,
         })
-        if (!r2.ok) throw new Error('Swap save failed')
+      }
+
+      const batchRes = await fetch('/api/manual-queue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'batch', upserts }),
+      })
+      const batchData = await batchRes.json().catch(() => ({}))
+      if (!batchRes.ok || batchData?.ok === false) {
+        Toast.fire({ title: batchData?.message || 'เกิดข้อผิดพลาดในการสลับคิว (ตรวจสอบว่าคิวไม่ซ้ำ)' })
+        setSwapSource(null)
+        return
       }
 
       setSwapSource(null)
@@ -958,10 +1068,13 @@ export default function Home() {
       const reg = await withTimeout(
         (async () => {
           const existing = await navigator.serviceWorker.getRegistration('/')
-          return existing || (await navigator.serviceWorker.register('/sw.js', { scope: '/' }))
+          if (!existing) {
+            await navigator.serviceWorker.register('/sw.js', { scope: '/' })
+          }
+          return await navigator.serviceWorker.ready
         })(),
         15000,
-        'serviceWorker.register'
+        'serviceWorker.ready'
       )
 
       let sub = await withTimeout(reg.pushManager.getSubscription(), 10000, 'pushManager.getSubscription')
@@ -1093,7 +1206,7 @@ export default function Home() {
         title: 'ไม่สามารถลบสนามได้',
         text: `${courtToRemove} กำลังมีผู้เล่นใช้งานอยู่ กรุณากดจบแมตช์ก่อนลบ`,
         icon: 'warning',
-        confirmButtonColor: '#059669',
+        confirmButtonColor: '#2563eb',
         confirmButtonText: 'เข้าใจแล้ว',
       })
       return
@@ -1122,7 +1235,7 @@ export default function Home() {
           <div><label class="text-[10px] font-bold text-slate-500">Employee ID</label><input id="apId" value="${playerInDb.id}" class="w-full p-2.5 border border-slate-300 rounded-lg text-sm outline-none"></div>
           <div><label class="text-[10px] font-bold text-slate-500">Display Name</label><input id="apName" value="${playerInDb.name}" class="w-full p-2.5 border border-slate-300 rounded-lg text-sm outline-none"></div>
           <div><label class="text-[10px] font-bold text-slate-500">Skill Level</label>
-            <select id="apSkill" class="w-full p-2.5 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-emerald-500">
+            <select id="apSkill" class="w-full p-2.5 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500">
               <option value="1" ${Number(playerInDb.skill) === 1 ? 'selected' : ''}>1 (มือใหม่)</option>
               <option value="1.5" ${Number(playerInDb.skill) === 1.5 ? 'selected' : ''}>1.5 (มือใหม่ เริ่มได้)</option>
               <option value="2" ${Number(playerInDb.skill) === 2 ? 'selected' : ''}>2 (เริ่มมีทรง)</option>
@@ -1139,7 +1252,7 @@ export default function Home() {
       showCancelButton: true,
       confirmButtonText: 'บันทึกและอนุมัติ',
       cancelButtonText: 'ยกเลิก',
-      confirmButtonColor: '#059669',
+      confirmButtonColor: '#2563eb',
       preConfirm: () => ({
         oldId: p.id,
         newId: (document.getElementById('apId') as HTMLInputElement).value.trim(),
@@ -1375,23 +1488,27 @@ export default function Home() {
         : extractTimeFromId(prepMatch.matchId)
       const matchId = `M-locked-${baseTime}-${Math.floor(Math.random() * 10000)}`
 
-      if (prepMatch.dbId && !prepMatch.matchId.startsWith('auto-')) {
-        await fetch('/api/manual-queue', {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: prepMatch.dbId, court_name: prepMatch.matchId }),
-        }).catch(() => null)
-      }
+      const deleteIds =
+        prepMatch.dbId && !prepMatch.matchId.startsWith('auto-') ? [prepMatch.dbId] : []
+      const deleteCourtNames =
+        !prepMatch.matchId.startsWith('auto-') && prepMatch.matchId ? [prepMatch.matchId] : []
 
       const res = await fetch('/api/manual-queue', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          court_name: matchId,
-          p1_id: prepMatch.teams[0][0].id,
-          p2_id: prepMatch.teams[0][1].id,
-          p3_id: prepMatch.teams[1][0].id,
-          p4_id: prepMatch.teams[1][1].id,
+          action: 'batch',
+          deleteIds,
+          deleteCourtNames,
+          upserts: [
+            {
+              court_name: matchId,
+              p1_id: prepMatch.teams[0][0].id,
+              p2_id: prepMatch.teams[0][1].id,
+              p3_id: prepMatch.teams[1][0].id,
+              p4_id: prepMatch.teams[1][1].id,
+            },
+          ],
         }),
       })
       const data = await res.json().catch(() => ({}))
@@ -1414,30 +1531,39 @@ export default function Home() {
     try {
       const precedingMatches = previewQueue.slice(0, targetIndex)
       const existingManualIds = new Set(manualPreviews.map((m) => m.matchId))
-      const pinnedPlayerIds = new Set<string>()
+      const lockedPlayerIds = new Set<string>()
+      const upserts: Array<{
+        court_name: string
+        p1_id: string
+        p2_id: string
+        p3_id: string
+        p4_id: string
+      }> = []
+
+      // Protect ALL other locked manual previews (both before and after targetIndex) so reshuffling never steals a locked player
+      for (const mp of manualPreviews) {
+        if (mp.matchId === matchData.matchId) continue
+        mp.teams.flat().forEach((p) => lockedPlayerIds.add(String(p.id)))
+      }
 
       for (let i = 0; i < precedingMatches.length; i++) {
         const m = precedingMatches[i]
-        m.teams.flat().forEach((p) => pinnedPlayerIds.add(String(p.id)))
+        m.teams.flat().forEach((p) => lockedPlayerIds.add(String(p.id)))
 
         if (!existingManualIds.has(m.matchId)) {
           const timeOffset = Date.now() - 10000 + i
           const newMatchId = `U-pinned-${timeOffset}-${Math.floor(Math.random() * 10000)}`
-          await fetch('/api/manual-queue', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              court_name: newMatchId,
-              p1_id: m.teams[0][0].id,
-              p2_id: m.teams[0][1].id,
-              p3_id: m.teams[1][0].id,
-              p4_id: m.teams[1][1].id,
-            }),
+          upserts.push({
+            court_name: newMatchId,
+            p1_id: m.teams[0][0].id,
+            p2_id: m.teams[0][1].id,
+            p3_id: m.teams[1][0].id,
+            p4_id: m.teams[1][1].id,
           })
         }
       }
 
-      const availableWaiters = activeWaiting.filter((p) => !pinnedPlayerIds.has(String(p.id)))
+      const availableWaiters = activeWaiting.filter((p) => !lockedPlayerIds.has(String(p.id)))
       if (availableWaiters.length < 4) {
         Toast.fire({ title: 'ผู้เล่นรอคิวว่างไม่ครบ 4 คน ไม่สามารถสุ่มใหม่ได้' })
         return
@@ -1449,7 +1575,8 @@ export default function Home() {
         const j = Math.floor(Math.random() * (i + 1))
         ;[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]
       }
-      const bestMatch = extractBestMatch(shuffled, []) || {
+      const effectiveMode = matchMode === 'manual' ? 'smart' : matchMode
+      const bestMatch = extractBestMatch(shuffled, [], new Date(), effectiveMode) || {
         teams: [
           [shuffled[0], shuffled[1]],
           [shuffled[2], shuffled[3]],
@@ -1461,27 +1588,32 @@ export default function Home() {
         : extractTimeFromId(matchData.matchId)
       const newReshuffledId = `U-reshuffle-${baseTime}-${Math.floor(Math.random() * 10000)}`
 
-      if (matchData.dbId && !matchData.matchId.startsWith('auto-')) {
-        await fetch('/api/manual-queue', {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: matchData.dbId, court_name: matchData.matchId }),
-        }).catch(() => null)
-      }
+      upserts.push({
+        court_name: newReshuffledId,
+        p1_id: bestMatch.teams[0][0].id,
+        p2_id: bestMatch.teams[0][1].id,
+        p3_id: bestMatch.teams[1][0].id,
+        p4_id: bestMatch.teams[1][1].id,
+      })
+
+      const deleteIds =
+        matchData.dbId && !matchData.matchId.startsWith('auto-') ? [matchData.dbId] : []
+      const deleteCourtNames =
+        !matchData.matchId.startsWith('auto-') && matchData.matchId ? [matchData.matchId] : []
 
       const saveRes = await fetch('/api/manual-queue', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          court_name: newReshuffledId,
-          p1_id: bestMatch.teams[0][0].id,
-          p2_id: bestMatch.teams[0][1].id,
-          p3_id: bestMatch.teams[1][0].id,
-          p4_id: bestMatch.teams[1][1].id,
+          action: 'batch',
+          deleteIds,
+          deleteCourtNames,
+          upserts,
         }),
       })
-      if (!saveRes.ok) {
-        Toast.fire({ title: 'บันทึกคิวที่สุ่มใหม่ไม่สำเร็จ' })
+      const saveData = await saveRes.json().catch(() => ({}))
+      if (!saveRes.ok || saveData?.ok === false) {
+        Toast.fire({ title: saveData?.message || 'บันทึกคิวที่สุ่มใหม่ไม่สำเร็จ' })
         return
       }
 
@@ -1574,7 +1706,7 @@ export default function Home() {
           <input type="hidden" id="hidSkill">
 
           <div class="flex p-1 bg-slate-100 rounded-lg shadow-inner gap-1">
-            <button type="button" id="tabSearch" class="flex-1 py-2 text-[11px] font-bold rounded-md shadow-sm bg-white text-emerald-700 transition-all">เคยมีข้อมูล</button>
+            <button type="button" id="tabSearch" class="flex-1 py-2 text-[11px] font-bold rounded-md shadow-sm bg-white text-blue-700 transition-all">เคยมีข้อมูล</button>
             <button type="button" id="tabNew" class="flex-1 py-2 text-[11px] font-bold rounded-md text-slate-500 hover:text-slate-700 transition-all">มาครั้งแรก</button>
             <button type="button" id="tabSync" class="flex-1 py-2 text-[11px] font-bold rounded-md text-rose-500 hover:text-rose-700 transition-all">กู้คืนโปรไฟล์</button>
           </div>
@@ -1582,20 +1714,20 @@ export default function Home() {
           <div id="secSearch" class="flex flex-col gap-2 min-h-[180px]">
              <label class="text-[10px] font-bold text-slate-500 block uppercase">ค้นหาด้วยชื่อ หรือ รหัสพนักงาน</label>
              <div class="flex gap-2 relative">
-                <input id="swSearch" class="w-full p-3 border border-emerald-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-emerald-500 outline-none placeholder-slate-400" placeholder="พิมพ์ชื่อ หรือรหัส..." autocomplete="off">
+                <input id="swSearch" class="w-full p-3 border border-blue-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-blue-500 outline-none placeholder-slate-400" placeholder="พิมพ์ชื่อ หรือรหัส..." autocomplete="off">
                 <button id="swClearBtn" type="button" class="bg-slate-200 hover:bg-slate-300 text-slate-600 font-bold px-3 rounded-lg shadow-sm hidden transition">✕</button>
              </div>
 
              <div id="swTableContainer" class="w-full bg-white border border-slate-200 shadow-sm rounded-lg hidden max-h-48 overflow-y-auto mt-1"></div>
 
-             <div id="searchSelectedPreview" class="hidden mt-2 p-4 bg-emerald-50 border border-emerald-200 rounded-xl shadow-sm text-sm">
-                <div class="text-[10px] text-emerald-600 font-black mb-2 tracking-widest uppercase">เลือกผู้เล่นนี้แล้ว</div>
+             <div id="searchSelectedPreview" class="hidden mt-2 p-4 bg-blue-50 border border-blue-200 rounded-xl shadow-sm text-sm">
+                <div class="text-[10px] text-blue-600 font-black mb-2 tracking-widest uppercase">เลือกผู้เล่นนี้แล้ว</div>
                 <div class="flex justify-between items-center bg-white p-2 rounded-lg shadow-sm">
                   <div class="flex flex-col">
                     <span id="previewName" class="font-bold text-slate-700 text-base"></span>
                     <span id="previewId" class="text-[10px] font-mono text-slate-400"></span>
                   </div>
-                  <span id="previewSkill" class="bg-emerald-600 text-white text-[10px] px-2.5 py-1 rounded-md font-bold shadow-sm"></span>
+                  <span id="previewSkill" class="bg-blue-600 text-white text-[10px] px-2.5 py-1 rounded-md font-bold shadow-sm"></span>
                 </div>
                 <p class="text-[10px] text-slate-500 mt-3 text-center">กดปุ่ม Check In ด้านล่างเพื่อเข้าคิวได้เลย</p>
              </div>
@@ -1609,17 +1741,17 @@ export default function Home() {
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-1">
                   <div>
                       <label class="text-[10px] font-bold text-slate-500 mb-1 block uppercase">Employee No. (รหัสพนักงาน)</label>
-                      <input id="swID" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-emerald-500 outline-none" placeholder="เช่น 12345" value="${myProfile?.id && !myProfile.id.startsWith('9') ? myProfile.id : ''}">
+                      <input id="swID" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="เช่น 12345" value="${myProfile?.id && !myProfile.id.startsWith('9') ? myProfile.id : ''}">
                   </div>
                   <div>
                       <label class="text-[10px] font-bold text-slate-500 mb-1 block uppercase">Display Name (ชื่อเล่น)</label>
-                      <input id="swName" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-emerald-500 outline-none" placeholder="ชื่อเล่น" value="${myProfile?.name || ''}">
+                      <input id="swName" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="ชื่อเล่น" value="${myProfile?.name || ''}">
                   </div>
               </div>
 
               <div class="mt-1">
                   <label class="text-[10px] font-bold text-slate-500 mb-1 block uppercase">Level (เลือกระดับฝีมือตามจริง)</label>
-                  <select id="swSkill" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+                  <select id="swSkill" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-blue-500 outline-none">
                     <option value="1">1 (มือใหม่แกะกล่อง)</option>
                     <option value="2" selected>2 (มือใหม่เริ่มมีทรง)</option>
                     <option value="3">3 (มือกลาง มีพื้นฐาน)</option>
@@ -1652,11 +1784,11 @@ export default function Home() {
           currentMode.value = mode
           tabSearch.className =
             mode === 'search'
-              ? 'flex-1 py-2 text-[11px] font-bold rounded-md shadow-sm bg-white text-emerald-700 transition-all'
+              ? 'flex-1 py-2 text-[11px] font-bold rounded-md shadow-sm bg-white text-blue-700 transition-all'
               : 'flex-1 py-2 text-[11px] font-bold rounded-md text-slate-500 hover:text-slate-700 transition-all bg-transparent shadow-none'
           tabNew.className =
             mode === 'new'
-              ? 'flex-1 py-2 text-[11px] font-bold rounded-md shadow-sm bg-white text-emerald-700 transition-all'
+              ? 'flex-1 py-2 text-[11px] font-bold rounded-md shadow-sm bg-white text-blue-700 transition-all'
               : 'flex-1 py-2 text-[11px] font-bold rounded-md text-slate-500 hover:text-slate-700 transition-all bg-transparent shadow-none'
           tabSync.className =
             mode === 'sync'
@@ -1689,7 +1821,7 @@ export default function Home() {
           hidSkill.value = String(p.skill ?? 2)
           document.getElementById('previewId')!.textContent = 'ID: ' + p.id
           document.getElementById('previewName')!.textContent = p.name
-          document.getElementById('previewSkill')!.textContent = 'Lv ' + (p.skill ?? 2)
+          document.getElementById('previewSkill')!.textContent = 'Lv ' + formatSkillValue(p.skill ?? 2)
           searchSelectedPreview.classList.remove('hidden')
           swSearch.classList.add('hidden')
           swTableContainer.classList.add('hidden')
@@ -1734,26 +1866,26 @@ export default function Home() {
                 const tbody = document.createElement('tbody')
                 playerList.forEach((p: any) => {
                   const tr = document.createElement('tr')
-                  tr.className = 'border-b border-slate-100 hover:bg-emerald-50 transition-colors cursor-pointer'
+                  tr.className = 'border-b border-slate-100 hover:bg-blue-50 transition-colors cursor-pointer'
                   tr.onmousedown = (e) => {
                     e.preventDefault()
                     lockFields(p)
                   }
                   const tdId = document.createElement('td')
-                  tdId.className = 'p-2 font-bold text-emerald-700'
+                  tdId.className = 'p-2 font-bold text-blue-700'
                   tdId.textContent = p.id
                   const tdName = document.createElement('td')
                   tdName.className = 'p-2 font-medium'
                   tdName.textContent = p.name
                   const tdLv = document.createElement('td')
                   tdLv.className = 'p-2 text-center'
-                  tdLv.innerHTML = `<span class="bg-slate-200 px-1.5 py-0.5 rounded font-bold">${p.skill ?? 2}</span>`
+                  tdLv.innerHTML = `<span class="bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-bold">${formatSkillValue(p.skill ?? 2)}</span>`
                   const tdAction = document.createElement('td')
                   tdAction.className = 'p-2 text-center'
                   const btn = document.createElement('button')
                   btn.type = 'button'
                   btn.className =
-                    'bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1 rounded shadow-sm font-bold'
+                    'bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded shadow-sm font-bold'
                   btn.textContent = 'เลือก'
                   tdAction.appendChild(btn)
                   tr.append(tdId, tdName, tdLv, tdAction)
@@ -1840,7 +1972,7 @@ export default function Home() {
       showCancelButton: true,
       confirmButtonText: 'Check In',
       cancelButtonText: 'ยกเลิก',
-      confirmButtonColor: '#059669',
+      confirmButtonColor: '#2563eb',
       preConfirm: async () => {
         const mode = (document.getElementById('currentMode') as HTMLInputElement).value
         if (mode === 'sync') {
@@ -1981,10 +2113,10 @@ export default function Home() {
       title: 'เพิ่มสมาชิกเข้าคิวทันที',
       html: `
         <div class="flex flex-col gap-3 text-left">
-          <div><label class="text-[10px] font-bold text-slate-500 mb-1 block uppercase">Employee No.</label><input id="amID" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-emerald-500 outline-none" placeholder="12345 (เว้นว่างเพื่อออกรหัส Guest อัตโนมัติ)"></div>
-          <div><label class="text-[10px] font-bold text-slate-500 mb-1 block uppercase">Display Name</label><input id="amName" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-emerald-500 outline-none" placeholder="ชื่อเล่น"></div>
+          <div><label class="text-[10px] font-bold text-slate-500 mb-1 block uppercase">Employee No.</label><input id="amID" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="12345 (เว้นว่างเพื่อออกรหัส Guest อัตโนมัติ)"></div>
+          <div><label class="text-[10px] font-bold text-slate-500 mb-1 block uppercase">Display Name</label><input id="amName" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="ชื่อเล่น"></div>
           <div><label class="text-[10px] font-bold text-slate-500 mb-1 block uppercase">Skill Level</label>
-            <select id="amSkill" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+            <select id="amSkill" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-blue-500 outline-none">
               <option value="1">1 (มือใหม่แกะกล่อง)</option>
               <option value="1.5">1.5</option>
               <option value="2" selected>2 (มือใหม่เริ่มมีทรง)</option>
@@ -2001,7 +2133,7 @@ export default function Home() {
       showCancelButton: true,
       confirmButtonText: 'เพิ่มเข้าคิว',
       cancelButtonText: 'ยกเลิก',
-      confirmButtonColor: '#059669',
+      confirmButtonColor: '#2563eb',
       preConfirm: () => {
         const id = (document.getElementById('amID') as HTMLInputElement).value.trim().replace(/^0+/, '')
         const name = (document.getElementById('amName') as HTMLInputElement).value.trim()
@@ -2109,10 +2241,10 @@ export default function Home() {
       title: 'แก้ไขข้อมูลผู้เล่น',
       html: `
         <div class="flex flex-col gap-3 text-left">
-          <div><label class="text-[10px] font-bold text-slate-500">Employee No.</label><input id="editId" value="${p.id}" class="w-full p-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-emerald-500"></div>
-          <div><label class="text-[10px] font-bold text-slate-500">Display Name</label><input id="editName" value="${cleanName}" class="w-full p-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-emerald-500"></div>
+          <div><label class="text-[10px] font-bold text-slate-500">Employee No.</label><input id="editId" value="${p.id}" class="w-full p-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500"></div>
+          <div><label class="text-[10px] font-bold text-slate-500">Display Name</label><input id="editName" value="${cleanName}" class="w-full p-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500"></div>
           <div><label class="text-[10px] font-bold text-slate-500">Skill</label>
-            <select id="editSkill" class="w-full p-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-emerald-500">
+            <select id="editSkill" class="w-full p-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500">
               <option value="1" ${Number(p.skill) === 1 ? 'selected' : ''}>1</option>
               <option value="1.5" ${Number(p.skill) === 1.5 ? 'selected' : ''}>1.5</option>
               <option value="2" ${Number(p.skill) === 2 ? 'selected' : ''}>2</option>
@@ -2129,7 +2261,7 @@ export default function Home() {
       showCancelButton: true,
       confirmButtonText: 'บันทึก',
       cancelButtonText: 'ยกเลิก',
-      confirmButtonColor: '#059669',
+      confirmButtonColor: '#2563eb',
       preConfirm: () => ({
         oldId: p.id,
         newId: (document.getElementById('editId') as HTMLInputElement).value.trim(),
@@ -2163,15 +2295,15 @@ export default function Home() {
       title: 'ส่งแจ้งเตือนกลุ่ม (Broadcast)',
       html: `
         <div class="flex flex-col gap-3 text-left">
-          <div><label class="text-[10px] font-bold text-slate-500 uppercase">กรองวันที่ลงทะเบียนแจ้งเตือน (เว้นว่าง = ส่งทุกอุปกรณ์)</label><input type="date" id="bcDate" value="" class="w-full p-2.5 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-emerald-500"></div>
-          <div><label class="text-[10px] font-bold text-slate-500 uppercase">หัวข้อการแจ้งเตือน</label><input type="text" id="bcTitle" placeholder="เช่น ประกาศจากก๊วนแบดมินตัน" class="w-full p-2.5 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-emerald-500"></div>
-          <div><label class="text-[10px] font-bold text-slate-500 uppercase">เนื้อหา</label><textarea id="bcMessage" rows="3" placeholder="พิมพ์ข้อความที่ต้องการส่ง..." class="w-full p-2.5 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-emerald-500"></textarea></div>
+          <div><label class="text-[10px] font-bold text-slate-500 uppercase">กรองวันที่ลงทะเบียนแจ้งเตือน (เว้นว่าง = ส่งทุกอุปกรณ์)</label><input type="date" id="bcDate" value="" class="w-full p-2.5 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500"></div>
+          <div><label class="text-[10px] font-bold text-slate-500 uppercase">หัวข้อการแจ้งเตือน</label><input type="text" id="bcTitle" placeholder="เช่น ประกาศจากก๊วนแบดมินตัน" class="w-full p-2.5 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500"></div>
+          <div><label class="text-[10px] font-bold text-slate-500 uppercase">เนื้อหา</label><textarea id="bcMessage" rows="3" placeholder="พิมพ์ข้อความที่ต้องการส่ง..." class="w-full p-2.5 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500"></textarea></div>
         </div>
       `,
       showCancelButton: true,
       confirmButtonText: 'ส่งแจ้งเตือน',
       cancelButtonText: 'ยกเลิก',
-      confirmButtonColor: '#059669',
+      confirmButtonColor: '#2563eb',
       preConfirm: () => {
         const date = (document.getElementById('bcDate') as HTMLInputElement).value
         const title = (document.getElementById('bcTitle') as HTMLInputElement).value.trim()
@@ -2220,49 +2352,72 @@ export default function Home() {
 
   const showDailyReportMenu = () => {
     const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' }).slice(0, 10)
+    let activeUrls: string[] = []
     Swal.fire({
       title: 'Daily Report',
       html: `
         <div class="mb-4 text-left">
            <label class="text-xs font-bold text-slate-500 block mb-1">เลือกวันที่:</label>
-           <input type="date" id="reportDate" value="${today}" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm outline-none focus:ring-2 focus:ring-emerald-500">
+           <input type="date" id="reportDate" value="${today}" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm outline-none focus:ring-2 focus:ring-blue-500">
         </div>
         <div id="reportContent" class="text-center py-4 text-slate-400">กำลังโหลด...</div>
       `,
       showConfirmButton: false,
       showCloseButton: true,
+      willClose: () => {
+        activeUrls.forEach((u) => URL.revokeObjectURL(u))
+        activeUrls = []
+      },
       didOpen: async () => {
         const fetchReport = async (date: string) => {
+          activeUrls.forEach((u) => URL.revokeObjectURL(u))
+          activeUrls = []
           document.getElementById('reportContent')!.innerHTML =
-            '<div class="py-5 text-emerald-600 font-bold animate-pulse">กำลังดึงข้อมูล...</div>'
+            '<div class="py-5 text-blue-600 font-bold animate-pulse">กำลังดึงข้อมูล...</div>'
           try {
-            const res = await fetch(`/api/report?date=${encodeURIComponent(date)}`)
+            const res = await fetch(`/api/report?date=${encodeURIComponent(date)}`, { cache: 'no-store' })
             if (!res.ok) throw new Error('API failed')
             const data = await res.json()
             if (data.error) throw new Error(data.error)
 
-            const blob = new Blob(['\uFEFF' + (data.csv || '')], { type: 'text/csv;charset=utf-8;' })
+            const rawCsv = String(data.csv || '')
+            const cleanCsv = rawCsv.startsWith('\uFEFF') ? rawCsv : `\uFEFF${rawCsv}`
+            const blob = new Blob([cleanCsv], { type: 'text/csv;charset=utf-8;' })
             const url = URL.createObjectURL(blob)
+            activeUrls.push(url)
 
-            let tableHtml = `<div class="max-h-48 overflow-y-auto text-xs mt-4 border rounded-xl shadow-inner"><table class="w-full text-left"><thead class="bg-slate-100 sticky top-0 text-slate-600"><tr><th class="p-2.5">เวลา</th><th class="p-2.5">ชื่อ</th><th class="p-2.5">รายการ</th></tr></thead><tbody>`
+            let regBtnHtml = ''
+            if (data.registeredCsv) {
+              const rawReg = String(data.registeredCsv)
+              const cleanReg = rawReg.startsWith('\uFEFF') ? rawReg : `\uFEFF${rawReg}`
+              const regBlob = new Blob([cleanReg], { type: 'text/csv;charset=utf-8;' })
+              const regUrl = URL.createObjectURL(regBlob)
+              activeUrls.push(regUrl)
+              regBtnHtml = `<a href="${regUrl}" download="badminton_players_${date}.csv" class="w-full mt-2 flex items-center justify-center gap-2 bg-sky-600 hover:bg-sky-700 text-white py-2.5 rounded-xl text-xs font-bold shadow-sm transition">ดาวน์โหลดรายชื่อผู้เข้าร่วม CSV (${(data.registeredPlayers || []).length} คน)</a>`
+            }
+
+            const totalRows = (data.tableData || []).length
+            let tableHtml = `<div class="text-[11px] text-slate-500 text-left mt-3 mb-1 font-semibold">แสดง ${Math.min(totalRows, 200)} จากทั้งหมด ${totalRows} รายการ (ไฟล์ CSV มีครบทุกแถว)</div><div class="max-h-48 overflow-y-auto text-xs border rounded-xl shadow-inner"><table class="w-full text-left"><thead class="bg-blue-50 sticky top-0 text-slate-600"><tr><th class="p-2">เวลา</th><th class="p-2">ชื่อ</th><th class="p-2">รายการ</th><th class="p-2">คอร์ท</th></tr></thead><tbody>`
             ;(data.tableData || []).slice(0, 200).forEach((row: any) => {
-              tableHtml += `<tr class="border-t border-slate-100"><td class="p-2 text-slate-500">${row.time}</td><td class="p-2 font-bold text-slate-700">${row.name}</td><td class="p-2 text-emerald-700">${row.action}</td></tr>`
+              tableHtml += `<tr class="border-t border-slate-100"><td class="p-2 text-slate-500 tabular-nums">${row.time}</td><td class="p-2 font-bold text-slate-700">${row.name}</td><td class="p-2 text-blue-700">${row.action}</td><td class="p-2 text-slate-500">${row.court || '-'}</td></tr>`
             })
             tableHtml += `</tbody></table></div>`
 
             document.getElementById('reportContent')!.innerHTML = `
-              <div class="grid grid-cols-2 gap-4">
-                  <div class="bg-emerald-50 p-4 rounded-xl border border-emerald-100"><div class="text-3xl font-black text-emerald-700">${data.totalMatches || 0}</div><div class="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-1">Matches</div></div>
-                  <div class="bg-sky-50 p-4 rounded-xl border border-sky-100"><div class="text-3xl font-black text-sky-700">${data.totalPlayers || 0}</div><div class="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-1">Players</div></div>
+              <div class="grid grid-cols-3 gap-2.5">
+                  <div class="bg-blue-50 p-3 rounded-xl border border-blue-100"><div class="text-2xl font-black text-blue-700">${data.totalMatches || 0}</div><div class="text-[10px] font-bold text-slate-500 uppercase mt-0.5">Matches</div></div>
+                  <div class="bg-sky-50 p-3 rounded-xl border border-sky-100"><div class="text-2xl font-black text-sky-700">${data.totalPlayers || 0}</div><div class="text-[10px] font-bold text-slate-500 uppercase mt-0.5">Players</div></div>
+                  <div class="bg-indigo-50 p-3 rounded-xl border border-indigo-100"><div class="text-2xl font-black text-indigo-700">${data.avgDuration || 0}m</div><div class="text-[10px] font-bold text-slate-500 uppercase mt-0.5">Avg Time</div></div>
               </div>
               ${tableHtml}
-              <a href="${url}" download="badminton_report_${date}.csv" class="w-full mt-4 flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 text-white py-3 rounded-xl text-sm font-bold shadow-md transition">
-                ดาวน์โหลด CSV
+              <a href="${url}" download="badminton_report_${date}.csv" class="w-full mt-3 flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-xl text-sm font-bold shadow-md transition">
+                ดาวน์โหลด Match Logs CSV (${totalRows} แถว)
               </a>
+              ${regBtnHtml}
             `
           } catch {
             document.getElementById('reportContent')!.innerHTML =
-              '<div class="py-5 text-rose-500 font-bold">ไม่สามารถโหลดรายงานได้</div>'
+              '<div class="py-5 text-rose-500 font-bold">ไม่สามารถโหลดรายงานได้ (ตรวจสอบสิทธิ์แอดมิน)</div>'
           }
         }
         const dateInput = document.getElementById('reportDate') as HTMLInputElement
@@ -2276,65 +2431,130 @@ export default function Home() {
 
   const exportRegisteredToday = () => {
     const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' }).slice(0, 10)
+    let activeUrl: string | null = null
     Swal.fire({
       title: 'ผู้ลงทะเบียนรายวัน',
       html: `
         <div class="mb-4 text-left">
            <label class="text-xs font-bold text-slate-500 block mb-1">เลือกวันที่:</label>
-           <input type="date" id="regDate" value="${today}" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm outline-none focus:ring-2 focus:ring-emerald-500">
+           <input type="date" id="regDate" value="${today}" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm outline-none focus:ring-2 focus:ring-blue-500">
         </div>
         <div id="regContent" class="text-center py-4 text-slate-400">กำลังโหลด...</div>
       `,
       showConfirmButton: false,
       showCloseButton: true,
+      willClose: () => {
+        if (activeUrl) URL.revokeObjectURL(activeUrl)
+        activeUrl = null
+      },
       didOpen: async () => {
+        const csvEsc = (v: unknown) => {
+          const s = String(v ?? '')
+          const safe = /^[=+\-@]/.test(s) ? `'${s}` : s
+          return `"${safe.replace(/"/g, '""')}"`
+        }
         const fetchRegReport = async (date: string) => {
+          if (activeUrl) URL.revokeObjectURL(activeUrl)
+          activeUrl = null
           document.getElementById('regContent')!.innerHTML =
-            '<div class="py-5 text-emerald-600 font-bold animate-pulse">กำลังดึงข้อมูล...</div>'
+            '<div class="py-5 text-blue-600 font-bold animate-pulse">กำลังดึงข้อมูลจากบันทึกจริง...</div>'
           try {
-            const res = await fetch('/api/player', { cache: 'no-store' })
-            if (!res.ok) throw new Error('API failed')
-            const data = await res.json()
-            const list = Array.isArray(data) ? data : data.list || data.data || []
+            // Use /api/report first (derived from match_logs so past dates never lose players when last_seen updates!)
+            const repRes = await fetch(`/api/report?date=${encodeURIComponent(date)}`, { cache: 'no-store' })
+            let rows: Array<{
+              id: string
+              name: string
+              skill: number | string
+              type: string
+              time: string
+              matches?: number
+              minutes?: number
+            }> = []
+            let csv = ''
 
-            const targetList = list.filter((p: any) => {
-              const pDate = p.last_seen || p.timestamp || p.created_at
-              if (!pDate) return false
-              const localDate = new Date(pDate)
-                .toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' })
-                .slice(0, 10)
-              return localDate === date
+            if (repRes.ok) {
+              const repData = await repRes.json()
+              if (Array.isArray(repData?.registeredPlayers) && repData.registeredPlayers.length > 0) {
+                rows = repData.registeredPlayers.map((p: any) => ({
+                  id: String(p.id),
+                  name: String(p.name),
+                  skill: formatSkillValue(p.skill),
+                  type: String(p.type || 'Emp'),
+                  time: String(p.firstTime || '-'),
+                  matches: Number(p.matchesPlayed ?? 0),
+                  minutes: Number(p.totalMinutes ?? 0),
+                }))
+                if (repData.registeredCsv) {
+                  csv = String(repData.registeredCsv).startsWith('\uFEFF')
+                    ? String(repData.registeredCsv)
+                    : `\uFEFF${repData.registeredCsv}`
+                }
+              }
+            }
+
+            // Merge with /api/player?date=... (captures anyone registered/seen on that day even without match_logs)
+            const res = await fetch(`/api/player?date=${encodeURIComponent(date)}`, { cache: 'no-store' })
+            if (res.ok) {
+              const data = await res.json()
+              const list = Array.isArray(data) ? data : data.list || data.data || []
+              const existingIds = new Set(rows.map((r) => r.id))
+              for (const p of list) {
+                const pid = String(p.id || '')
+                if (!pid || existingIds.has(pid)) continue
+                const pDate = p.first_seen || p.last_seen || p.timestamp || p.created_at
+                const timeStr = pDate
+                  ? new Date(pDate).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
+                  : '-'
+                rows.push({
+                  id: pid,
+                  name: String(p.name || pid),
+                  skill: formatSkillValue(p.displaySkill ?? p.latest_skill ?? p.skill ?? 2),
+                  type: String(p.type || 'Emp'),
+                  time: timeStr,
+                  matches: Number(p.matches_today ?? 0),
+                  minutes: 0,
+                })
+                existingIds.add(pid)
+              }
+            }
+
+            if (!csv) {
+              csv = '\uFEFFEmployee ID,Name,Lv,Type,First Check-in,Matches,Minutes\n'
+              rows.forEach((p) => {
+                csv += `${[
+                  csvEsc(p.id),
+                  csvEsc(p.name),
+                  csvEsc(p.skill),
+                  csvEsc(p.type),
+                  csvEsc(p.time),
+                  csvEsc(p.matches ?? 0),
+                  csvEsc(p.minutes ?? 0),
+                ].join(',')}\n`
+              })
+            }
+
+            let tableHtml = `<div class="max-h-48 overflow-y-auto text-xs mt-4 border rounded-xl shadow-inner"><table class="w-full text-left"><thead class="bg-blue-50 sticky top-0 text-slate-600"><tr><th class="p-2">ID</th><th class="p-2">ชื่อ</th><th class="p-2 text-center">Lv</th><th class="p-2 text-center">เกม</th><th class="p-2">เวลาเข้า</th></tr></thead><tbody>`
+            rows.forEach((p) => {
+              tableHtml += `<tr class="border-t border-slate-100"><td class="p-2 font-mono text-slate-500">${p.id}</td><td class="p-2 font-bold text-slate-700">${p.name}</td><td class="p-2 text-center"><span class="bg-blue-100 text-blue-800 px-2 py-0.5 rounded-md font-bold">${p.skill}</span></td><td class="p-2 text-center font-semibold text-slate-600">${p.matches ?? 0}</td><td class="p-2 text-slate-500 tabular-nums">${p.time}</td></tr>`
             })
-
-            const uniquePlayers = Array.from(
-              new Map(targetList.map((p: any) => [String(p.id), p])).values()
-            ) as any[]
-
-            let csv = '\uFEFFEmployee ID,Name,Skill,Type,Time\n'
-            let tableHtml = `<div class="max-h-48 overflow-y-auto text-xs mt-4 border rounded-xl shadow-inner"><table class="w-full text-left"><thead class="bg-slate-100 sticky top-0 text-slate-600"><tr><th class="p-2.5">ID</th><th class="p-2.5">ชื่อ</th><th class="p-2.5 text-center">Lv</th><th class="p-2.5">เวลา</th></tr></thead><tbody>`
-
-            uniquePlayers.forEach((p: any) => {
-              const pDate = p.last_seen || p.timestamp || p.created_at
-              const timeStr = pDate ? new Date(pDate).toLocaleTimeString('th-TH') : '-'
-              const skillVal = p.latest_skill ?? p.skill ?? 2
-              csv += `"${p.id}","${p.name}","${skillVal}","${p.type || 'Emp'}","${timeStr}"\n`
-              tableHtml += `<tr class="border-t border-slate-100"><td class="p-2 font-mono text-slate-500">${p.id}</td><td class="p-2 font-bold text-slate-700">${p.name}</td><td class="p-2 text-center"><span class="bg-slate-200 px-2 py-0.5 rounded-md font-bold">${skillVal}</span></td><td class="p-2 text-slate-500">${timeStr}</td></tr>`
-            })
+            if (rows.length === 0) {
+              tableHtml += `<tr><td colspan="5" class="p-4 text-center text-slate-400">ไม่พบผู้ลงทะเบียนในวันที่เลือก</td></tr>`
+            }
             tableHtml += `</tbody></table></div>`
 
             const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
-            const url = URL.createObjectURL(blob)
+            activeUrl = URL.createObjectURL(blob)
 
             document.getElementById('regContent')!.innerHTML = `
-              <div class="bg-emerald-50 p-4 rounded-2xl border border-emerald-100 mb-3 text-left flex justify-between items-center">
+              <div class="bg-blue-50 p-4 rounded-2xl border border-blue-100 mb-3 text-left flex justify-between items-center">
                  <div>
-                   <div class="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Registered Players</div>
-                   <div class="text-3xl font-black text-emerald-700 leading-none mt-1">${uniquePlayers.length} <span class="text-sm">คน</span></div>
+                   <div class="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Registered Players (${date})</div>
+                   <div class="text-3xl font-black text-blue-700 leading-none mt-1">${rows.length} <span class="text-sm">คน</span></div>
                  </div>
               </div>
               ${tableHtml}
-              <a href="${url}" download="registered_players_${date}.csv" class="w-full mt-4 flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white py-3 rounded-xl text-sm font-bold shadow-md transition">
-                ดาวน์โหลด CSV
+              <a href="${activeUrl}" download="registered_players_${date}.csv" class="w-full mt-4 flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-xl text-sm font-bold shadow-md transition">
+                ดาวน์โหลด CSV (${rows.length} คน)
               </a>
             `
           } catch {
@@ -2492,13 +2712,22 @@ export default function Home() {
     connectionError,
     toggleTheme,
     onlineCount,
+    openMoodPicker: () => setIsMoodPickerOpen(true),
+    updateMyMood,
+    clearMyMood,
+    isSavingMood,
   }
 
   if (isLoading && !state) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#f4f7f6] dark:bg-[#090e14] court-surface px-4">
-        <div className="flex flex-col items-center gap-4 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 rounded-3xl px-8 py-7 shadow-soft">
-          <div className="w-12 h-12 border-[3px] border-emerald-200 dark:border-emerald-950 border-t-emerald-600 dark:border-t-emerald-400 rounded-full animate-spin" />
+      <div className="min-h-screen flex items-center justify-center court-surface px-4">
+        <div className="flex flex-col items-center gap-4 apple-glass rounded-3xl px-8 py-7">
+          <img
+            src="/icon.png"
+            alt="Badminton Club"
+            className="w-14 h-14 rounded-2xl shadow-[0_8px_20px_-4px_rgba(37,99,235,0.45)] bg-white"
+          />
+          <div className="w-8 h-8 border-[3px] border-blue-200 dark:border-blue-950 border-t-blue-600 dark:border-t-sky-400 rounded-full animate-spin" />
           <div className="text-center">
             <div className="text-slate-800 dark:text-slate-100 font-extrabold text-sm tracking-tight">
               Badminton Club
@@ -2519,10 +2748,11 @@ export default function Home() {
     <FocusMode {...tabProps} />
   ) : (
     <div
-      className={`min-h-screen bg-[#f4f7f6] dark:bg-[#090e14] court-surface text-slate-800 dark:text-slate-100 font-sans pb-28 transition-colors duration-300 ${
-        hasAnnouncement ? 'pt-[100px]' : 'pt-[64px]'
+      className={`relative min-h-screen court-surface text-slate-800 dark:text-slate-100 font-sans pb-28 transition-colors duration-300 overflow-x-clip ${
+        hasAnnouncement ? 'pt-[102px]' : 'pt-[68px]'
       }`}
     >
+      <BadmintonBackdrop />
       {/* Capsule Notification Alert */}
       <div
         className={`fixed top-16 left-1/2 -translate-x-1/2 z-[9999] transition-all duration-300 cursor-pointer ${
@@ -2535,15 +2765,15 @@ export default function Home() {
           setCapsuleAlert((prev) => ({ ...prev, visible: false }))
         }}
       >
-        <div className="bg-slate-900/95 dark:bg-slate-800/95 backdrop-blur-md border border-slate-700/80 shadow-2xl rounded-2xl px-4 py-3 flex items-center gap-3 w-max max-w-[92vw]">
-          <div className="bg-emerald-500/20 text-emerald-400 p-2 rounded-xl shrink-0">
+        <div className="bg-[#0b1730]/95 dark:bg-slate-800/95 backdrop-blur-md border border-blue-500/40 shadow-2xl rounded-2xl px-4 py-3 flex items-center gap-3 w-max max-w-[92vw]">
+          <div className="bg-blue-500/20 text-sky-400 p-2 rounded-xl shrink-0">
             <Bell className="w-4 h-4 animate-pulse" />
           </div>
           <div className="flex flex-col min-w-0">
             <span className="text-white text-xs font-extrabold tracking-tight leading-snug">
               {capsuleAlert.title}
             </span>
-            <span className="text-slate-300 text-[11px] font-medium leading-snug truncate">
+            <span className="text-blue-100/80 text-[11px] font-medium leading-snug truncate">
               {capsuleAlert.body}
             </span>
           </div>
@@ -2552,9 +2782,9 @@ export default function Home() {
 
       {/* Top Announcement Bar */}
       {hasAnnouncement && (
-        <div className="fixed top-0 left-0 right-0 h-9 bg-emerald-700 dark:bg-emerald-900/95 text-white text-xs px-4 flex items-center z-[60] border-b border-emerald-600/40">
+        <div className="fixed top-0 left-0 right-0 h-9 bg-gradient-to-r from-blue-700 via-blue-600 to-sky-600 dark:from-blue-900 dark:to-blue-800 text-white text-xs px-4 flex items-center z-[60] border-b border-blue-500/40">
           <div className="max-w-3xl mx-auto w-full flex items-center gap-2">
-            <AlertCircle className="w-3.5 h-3.5 shrink-0 text-emerald-200" />
+            <AlertCircle className="w-3.5 h-3.5 shrink-0 text-sky-200" />
             <div className="flex-1 font-semibold truncate">{state?.announcement}</div>
             {admin && (
               <button
@@ -2566,14 +2796,14 @@ export default function Home() {
                     showCancelButton: true,
                     confirmButtonText: 'บันทึก',
                     cancelButtonText: 'ยกเลิก',
-                    confirmButtonColor: '#059669',
+                    confirmButtonColor: '#2563eb',
                   })
                   if (txt !== undefined) {
                     await saveConfigKey('Announcement', String(txt), 'อัปเดตประกาศแล้ว')
                   }
                 }}
                 aria-label="แก้ไขประกาศ"
-                className="pl-2.5 border-l border-emerald-500/60 text-emerald-100 hover:text-white transition"
+                className="pl-2.5 border-l border-blue-400/50 text-blue-100 hover:text-white transition"
               >
                 <Edit3 className="w-3.5 h-3.5" />
               </button>
@@ -2582,36 +2812,36 @@ export default function Home() {
         </div>
       )}
 
-      {/* Top Header */}
+      {/* Top Header (Original App Icon + Blue & White Apple Glass) */}
       <header
         className={`fixed ${
           hasAnnouncement ? 'top-9' : 'top-0'
-        } left-0 right-0 h-14 bg-white/85 dark:bg-[#0d141d]/85 border-b border-slate-200/80 dark:border-slate-800/80 backdrop-blur-xl z-50 transition-colors`}
+        } left-0 right-0 h-16 bg-white/86 dark:bg-[#071124]/88 border-b border-blue-100/90 dark:border-blue-400/15 backdrop-blur-xl z-50 transition-colors shadow-[0_6px_24px_-12px_rgba(30,64,175,0.16)] dark:shadow-[0_10px_28px_-14px_rgba(0,0,0,0.65)]`}
       >
         <div className="max-w-3xl mx-auto h-full px-4 flex justify-between items-center gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-3 min-w-0">
             <img
               src="/icon.png"
               alt="Badminton Club"
-              className="w-8 h-8 rounded-xl shadow-sm bg-white ring-1 ring-slate-200/80 dark:ring-slate-700 shrink-0"
+              className="w-10 h-10 rounded-2xl bg-white shadow-[0_6px_16px_-4px_rgba(37,99,235,0.4)] ring-1 ring-blue-200/80 dark:ring-blue-400/30 shrink-0"
             />
             <div className="flex flex-col min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="font-extrabold text-sm text-slate-900 dark:text-white tracking-tight truncate">
+                <h1 className="font-extrabold text-[15px] text-blue-950 dark:text-white tracking-tight truncate">
                   Badminton Club
                 </h1>
                 {admin && (
-                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-600/12 text-blue-700 dark:text-sky-300 border border-blue-400/35">
                     Admin
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mt-0.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none mt-1">
                 <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-600 dark:bg-sky-400" />
                 </span>
-                <span>ออนไลน์ {onlineCount} คน</span>
+                <span className="truncate">คิวแบดมินตัน · ออนไลน์ {onlineCount} คน</span>
               </div>
             </div>
           </div>
@@ -2621,9 +2851,9 @@ export default function Home() {
               onClick={() => setFullscreen(true)}
               aria-label="เปิดหน้าจอ Live Board"
               title="Live Board (เต็มจอสำหรับทีวี/แท็บเล็ต)"
-              className="h-9 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800/80 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold transition active:scale-95 flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+              className="h-9 px-3 rounded-xl bg-blue-50/90 hover:bg-blue-100/90 dark:bg-white/[0.07] dark:hover:bg-white/[0.12] border border-blue-200/80 dark:border-white/[0.1] text-blue-900 dark:text-slate-100 text-xs font-bold transition active:scale-95 flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
             >
-              <Monitor className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <Monitor className="w-4 h-4 text-blue-600 dark:text-sky-400" />
               <span className="hidden sm:inline">Live Board</span>
             </button>
 
@@ -2631,10 +2861,10 @@ export default function Home() {
               onClick={toggleWakeLock}
               aria-label={isAwake ? 'ปิดโหมดห้ามจอดับ' : 'เปิดโหมดห้ามจอดับ'}
               title={isAwake ? 'โหมดห้ามจอดับ: เปิดอยู่' : 'เปิดโหมดห้ามจอดับ'}
-              className={`h-9 w-9 rounded-xl flex items-center justify-center transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+              className={`h-9 w-9 rounded-xl flex items-center justify-center border transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
                 isAwake
-                  ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300 ring-1 ring-amber-300/70 dark:ring-amber-500/40'
-                  : 'bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800/80 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400'
+                  ? 'bg-amber-400/20 text-amber-600 dark:text-amber-300 border-amber-400/50'
+                  : 'bg-white hover:bg-blue-50 dark:bg-white/[0.07] dark:hover:bg-white/[0.12] border-blue-200/70 dark:border-white/[0.1] text-slate-500 dark:text-slate-300'
               }`}
             >
               <Zap className={`w-4 h-4 ${isAwake ? 'fill-current' : ''}`} />
@@ -2644,15 +2874,15 @@ export default function Home() {
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'เปลี่ยนเป็นโหมดสว่าง' : 'เปลี่ยนเป็นโหมดมืด'}
               title={theme === 'dark' ? 'โหมดสว่าง' : 'โหมดมืด'}
-              className="h-9 w-9 rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800/80 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+              className="h-9 w-9 rounded-xl bg-white hover:bg-blue-50 dark:bg-white/[0.07] dark:hover:bg-white/[0.12] border border-blue-200/70 dark:border-white/[0.1] text-blue-600 dark:text-slate-200 flex items-center justify-center transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
             >
-              {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+              {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-blue-600" />}
             </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 w-full relative">
+      <main className="max-w-3xl mx-auto px-4 w-full relative z-10">
         {connectionError && (
           <div
             role="alert"
@@ -2694,9 +2924,9 @@ export default function Home() {
             onClick={(e) => e.stopPropagation()}
             className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800 animate-in zoom-in-95 duration-200"
           >
-            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-slate-50/80 dark:bg-slate-900">
+            <div className="px-5 py-4 border-b border-blue-100 dark:border-slate-800 flex justify-between items-center bg-blue-50/70 dark:bg-slate-900">
               <h3 className="font-extrabold text-base text-slate-900 dark:text-white flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" /> เข้าสู่ระบบแอดมิน
+                <ShieldCheck className="w-5 h-5 text-blue-600 dark:text-sky-400" /> เข้าสู่ระบบแอดมิน
               </h3>
               <button
                 type="button"
@@ -2720,7 +2950,7 @@ export default function Home() {
                     value={adminPinInput}
                     onChange={(e) => setAdminPinInput(e.target.value)}
                     placeholder="กรอกรหัสผ่านแอดมิน..."
-                    className="w-full pl-10 pr-3.5 py-2.5 border border-slate-300 dark:border-slate-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-emerald-500 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                    className="w-full pl-10 pr-3.5 py-2.5 border border-slate-300 dark:border-slate-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                   />
                 </div>
                 {adminPinError && (
@@ -2740,7 +2970,7 @@ export default function Home() {
                 <button
                   type="submit"
                   disabled={isSubmittingPin}
-                  className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition"
+                  className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition"
                 >
                   {isSubmittingPin ? 'กำลังตรวจสอบ...' : 'เข้าสู่ระบบ'}
                 </button>
@@ -2760,9 +2990,9 @@ export default function Home() {
             className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800 animate-in zoom-in-95 duration-200"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-slate-50/80 dark:bg-slate-900">
+            <div className="px-5 py-4 border-b border-blue-100 dark:border-slate-800 flex justify-between items-center bg-blue-50/70 dark:bg-slate-900">
               <h3 className="font-extrabold text-base text-slate-900 dark:text-white flex items-center gap-2">
-                <Settings className="w-5 h-5 text-emerald-600 dark:text-emerald-400" /> จัดการสนาม
+                <Settings className="w-5 h-5 text-blue-600 dark:text-sky-400" /> จัดการสนาม
               </h3>
               <button
                 onClick={() => setIsCourtManagerOpen(false)}
@@ -2780,11 +3010,11 @@ export default function Home() {
                   onChange={(e) => setNewCourtName(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleAddCourt()}
                   placeholder="ชื่อสนาม (เช่น Court 5)"
-                  className="flex-1 px-3.5 py-2.5 border border-slate-300 dark:border-slate-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-emerald-500 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400"
+                  className="flex-1 px-3.5 py-2.5 border border-slate-300 dark:border-slate-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400"
                 />
                 <button
                   onClick={handleAddCourt}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 rounded-xl font-bold text-sm shadow-sm active:scale-95 transition flex items-center gap-1"
+                  className="bg-blue-600 hover:bg-blue-700 text-white px-4 rounded-xl font-bold text-sm shadow-sm active:scale-95 transition flex items-center gap-1"
                 >
                   <Plus className="w-4 h-4" /> เพิ่ม
                 </button>
@@ -2796,10 +3026,10 @@ export default function Home() {
                 {(state?.courtNames || []).map((c) => (
                   <div
                     key={c}
-                    className="flex justify-between items-center bg-slate-50 dark:bg-slate-800/70 px-3.5 py-2.5 rounded-xl border border-slate-200/70 dark:border-slate-700/70"
+                    className="flex justify-between items-center bg-blue-50/60 dark:bg-slate-800/70 px-3.5 py-2.5 rounded-xl border border-blue-100 dark:border-slate-700/70"
                   >
                     <span className="font-bold text-sm text-slate-800 dark:text-slate-100 flex items-center gap-2">
-                      <MapPin className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> {c}
+                      <MapPin className="w-4 h-4 text-blue-600 dark:text-sky-400" /> {c}
                     </span>
                     <button
                       onClick={() => handleRemoveCourt(c)}
@@ -2848,7 +3078,7 @@ export default function Home() {
         aria-label="เมนูหลัก"
         className="fixed bottom-0 left-0 right-0 z-50 px-3 pt-2 pb-safe pointer-events-none"
       >
-        <div className="max-w-md mx-auto pointer-events-auto bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border border-slate-200/90 dark:border-slate-800 rounded-2xl px-2 py-1.5 shadow-dock grid grid-cols-4 gap-1">
+        <div className="max-w-md mx-auto pointer-events-auto apple-dock rounded-[24px] p-1.5 grid grid-cols-4 gap-1">
           {[
             { id: 'home' as const, label: 'สนาม', icon: HomeIcon, badge: 0, dot: false },
             { id: 'queue' as const, label: 'คิว', icon: Users, badge: (state?.pending || []).length, dot: false },
@@ -2861,21 +3091,21 @@ export default function Home() {
                 key={id}
                 onClick={() => handleTabClick(id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`relative flex flex-col items-center justify-center gap-0.5 py-2 rounded-xl transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-2 rounded-[18px] transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
                   isActive
-                    ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-400'
-                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/60'
+                    ? 'bg-gradient-to-b from-blue-600 to-blue-700 text-white shadow-[0_6px_16px_-4px_rgba(37,99,235,0.55)]'
+                    : 'text-slate-500 hover:text-blue-700 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-blue-50/70 dark:hover:bg-white/[0.06]'
                 }`}
               >
                 <div className="relative">
-                  <Icon className="w-5 h-5" strokeWidth={isActive ? 2.4 : 2} />
+                  <Icon className="w-5 h-5" strokeWidth={isActive ? 2.4 : 1.9} />
                   {badge > 0 && (
-                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 bg-rose-500 text-white text-[10px] font-extrabold rounded-full flex items-center justify-center ring-2 ring-white dark:ring-slate-900">
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 bg-gradient-to-r from-rose-500 to-pink-500 text-white text-[10px] font-extrabold rounded-full flex items-center justify-center ring-2 ring-white dark:ring-slate-900 shadow-[0_2px_8px_rgba(244,63,94,0.6)]">
                       {badge}
                     </span>
                   )}
                   {dot && (
-                    <span className="absolute -top-0.5 -right-1 w-2.5 h-2.5 bg-rose-500 rounded-full ring-2 ring-white dark:ring-slate-900" />
+                    <span className="absolute -top-0.5 -right-1 w-2.5 h-2.5 bg-rose-500 rounded-full ring-2 ring-white dark:ring-slate-900 shadow-[0_0_8px_rgba(244,63,94,0.9)]" />
                   )}
                 </div>
                 <span className={`text-[11px] leading-tight ${isActive ? 'font-extrabold' : 'font-semibold'}`}>
@@ -2891,11 +3121,21 @@ export default function Home() {
 
   return (
     <>
+      <MoodPickerModal
+        isOpen={isMoodPickerOpen}
+        onClose={() => setIsMoodPickerOpen(false)}
+        currentMood={myProfile?.id ? (state as any)?.playerMoods?.[String(myProfile.id)] : null}
+        playerName={myProfile?.name}
+        saving={isSavingMood}
+        onSelectMood={updateMyMood}
+        onClearMood={clearMyMood}
+      />
+
       {/* Global Processing Overlay */}
       {isGlobalProcessing && (
         <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/35 backdrop-blur-[3px] transition-all duration-200">
-          <div className="bg-white dark:bg-slate-900 px-7 py-6 rounded-3xl shadow-2xl flex flex-col items-center gap-3.5 border border-slate-200/80 dark:border-slate-800 animate-in zoom-in-95">
-            <div className="w-11 h-11 border-[3.5px] border-emerald-100 dark:border-slate-800 border-t-emerald-600 dark:border-t-emerald-400 rounded-full animate-spin" />
+          <div className="bg-white dark:bg-slate-900 px-7 py-6 rounded-3xl shadow-2xl flex flex-col items-center gap-3.5 border border-blue-100 dark:border-slate-800 animate-in zoom-in-95">
+            <div className="w-11 h-11 border-[3.5px] border-blue-100 dark:border-slate-800 border-t-blue-600 dark:border-t-sky-400 rounded-full animate-spin" />
             <span className="text-xs font-bold text-slate-700 dark:text-slate-200 tracking-wide">
               กำลังดำเนินการ...
             </span>

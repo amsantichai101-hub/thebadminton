@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/adminAuth';
 import { runServerAutoMatch } from '@/lib/autoMatch';
-import { invalidateStateCache } from '@/lib/stateCache';
+import { invalidateStateCache, resolveNextWarmupPlayers } from '@/lib/stateCache';
 import { requireSupabaseAdmin } from '@/lib/supabaseClient';
 import { sendWarmupNotifications } from '@/lib/webpush';
 
@@ -84,12 +84,13 @@ export async function POST(req: Request) {
     }
 
     // If auto-match did not trigger a new match (which already pushes start + warm-up),
-    // notify the next 4 waiting players ordered by ts ASC.
+    // notify the actual next 4 players from previewQueue[0] (fallback to rpcRes.next_waiting).
     if (autoMatched === 0) {
-      const nextWaiting = (rpcRes.next_waiting || []).map((p) => ({
+      const rpcNextWaiting = (rpcRes.next_waiting || []).map((p) => ({
         id: String(p.id),
         name: String(p.name),
       }));
+      const nextWaiting = await resolveNextWarmupPlayers(rpcNextWaiting);
       if (nextWaiting.length > 0) {
         try {
           await sendWarmupNotifications(nextWaiting);

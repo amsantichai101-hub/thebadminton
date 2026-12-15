@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/adminAuth';
-import { invalidateStateCache } from '@/lib/stateCache';
+import { invalidateStateCache, resolveNextWarmupPlayers } from '@/lib/stateCache';
 import { requireSupabaseAdmin } from '@/lib/supabaseClient';
 import { sendMatchStartNotifications } from '@/lib/webpush';
 
@@ -90,10 +90,11 @@ export async function POST(req: Request) {
       id: String(p.id),
       name: String(p.name),
     }));
-    const nextWaiting = (rpcRes.next_waiting || []).map((p) => ({
+    const rpcNextWaiting = (rpcRes.next_waiting || []).map((p) => ({
       id: String(p.id),
       name: String(p.name),
     }));
+    const nextWaiting = await resolveNextWarmupPlayers(rpcNextWaiting);
     const assignedCourt = String(rpcRes.court || court);
 
     try {

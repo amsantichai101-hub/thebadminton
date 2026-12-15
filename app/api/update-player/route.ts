@@ -52,6 +52,74 @@ export async function POST(req: Request) {
 
     const s = requireSupabaseAdmin();
 
+    // Guard ID renames so active matches & locked queues stay intact and no duplicate IDs occur
+    if (nextId !== targetId) {
+      const [activeRes, regDupRes, queueDupRes, pendingDupRes] = await Promise.all([
+        s.from('active_courts').select('court, p1_id, p2_id, p3_id, p4_id'),
+        s.from('player_registry').select('id').eq('id', nextId).limit(1),
+        s.from('player_queue').select('id').eq('id', nextId).limit(1),
+        s.from('pending_queue').select('id').eq('id', nextId).limit(1),
+      ]);
+
+      if (activeRes.error) {
+        return NextResponse.json(
+          { status: 'error', ok: false, error: activeRes.error.message, message: activeRes.error.message },
+          { status: 500 }
+        );
+      }
+      if (regDupRes.error || queueDupRes.error || pendingDupRes.error) {
+        const errMsg =
+          regDupRes.error?.message ||
+          queueDupRes.error?.message ||
+          pendingDupRes.error?.message ||
+          'ตรวจสอบรหัสผู้เล่นไม่สำเร็จ';
+        return NextResponse.json(
+          { status: 'error', ok: false, error: errMsg, message: errMsg },
+          { status: 500 }
+        );
+      }
+
+      const activeCourts = activeRes.data || [];
+      const playingCourt = activeCourts.find((row) =>
+        [row.p1_id, row.p2_id, row.p3_id, row.p4_id].some(
+          (pid) => String(pid ?? '').trim() === targetId
+        )
+      );
+      if (playingCourt) {
+        return NextResponse.json(
+          {
+            status: 'error',
+            ok: false,
+            error: 'PLAYER_CURRENTLY_PLAYING',
+            message: `ผู้เล่นกำลังเล่นอยู่ใน ${playingCourt.court} กรุณาจบแมตช์ก่อนเปลี่ยนรหัสผู้เล่น`,
+          },
+          { status: 409 }
+        );
+      }
+
+      const nextIdPlaying = activeCourts.some((row) =>
+        [row.p1_id, row.p2_id, row.p3_id, row.p4_id].some(
+          (pid) => String(pid ?? '').trim() === nextId
+        )
+      );
+      if (
+        nextIdPlaying ||
+        (regDupRes.data && regDupRes.data.length > 0) ||
+        (queueDupRes.data && queueDupRes.data.length > 0) ||
+        (pendingDupRes.data && pendingDupRes.data.length > 0)
+      ) {
+        return NextResponse.json(
+          {
+            status: 'error',
+            ok: false,
+            error: 'DUPLICATE_PLAYER_ID',
+            message: `รหัสผู้เล่น "${nextId}" มีอยู่ในระบบแล้ว ไม่สามารถเปลี่ยนซ้ำได้`,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     // Build table-specific payloads
     const regUpdate: Record<string, unknown> = {};
     if (nextId !== targetId) regUpdate.id = nextId;
@@ -90,6 +158,12 @@ export async function POST(req: Request) {
     }
     if (Object.keys(queueUpdate).length > 0) {
       ops.push(s.from('player_queue').update(queueUpdate).eq('id', targetId));
+    }
+    if (nextId !== targetId) {
+      ops.push(s.from('manual_previews').update({ p1_id: nextId }).eq('p1_id', targetId));
+      ops.push(s.from('manual_previews').update({ p2_id: nextId }).eq('p2_id', targetId));
+      ops.push(s.from('manual_previews').update({ p3_id: nextId }).eq('p3_id', targetId));
+      ops.push(s.from('manual_previews').update({ p4_id: nextId }).eq('p4_id', targetId));
     }
 
     const results = await Promise.all(ops);

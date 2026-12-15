@@ -6,13 +6,16 @@ self.addEventListener('push', function (event) {
     const title = data.title || 'Badminton Club';
     const body = data.body || 'คุณมีคิวลงสนาม';
     const url = data.url || '/?tab=home';
+    const tag = data.tag || 'badminton-queue';
 
     const options = {
       body: body,
       icon: '/icon.png',
       badge: '/icon.png',
+      tag: tag,
+      renotify: true,
       vibrate: data.vibrate || [400, 150, 400],
-      data: { url: url },
+      data: { url: url, tag: tag },
       requireInteraction: true,
     };
 
@@ -26,6 +29,7 @@ self.addEventListener('push', function (event) {
               title: title,
               body: body,
               url: url,
+              tag: tag,
             });
           }
         }),
@@ -45,6 +49,7 @@ self.addEventListener('notificationclick', function (event) {
       for (let i = 0; i < clientList.length; i++) {
         const client = clientList[i];
         if (client.url.includes(self.registration.scope) && 'focus' in client) {
+          client.postMessage({ type: 'NAVIGATE_TAB', url: targetUrl });
           return client.focus();
         }
       }

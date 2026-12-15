@@ -13,12 +13,7 @@ import {
   ArrowUp,
   ArrowDown,
 } from 'lucide-react';
-
-const formatSkill = (s: number) => {
-  const num = Number(s || 0);
-  if (!Number.isFinite(num) || num <= 0) return '-';
-  return Number.isInteger(num) ? String(num) : num.toFixed(1);
-};
+import { getSkillTheme, formatSkillValue } from '@/lib/skillTheme';
 
 export default function QueueTab(props: any) {
   const {
@@ -37,7 +32,6 @@ export default function QueueTab(props: any) {
     selectedPending,
     setSelectedPending,
     handleBulkApprove,
-    getSkillColor,
     myProfile,
     manualPreviews,
     autoMatches,
@@ -55,6 +49,7 @@ export default function QueueTab(props: any) {
   const hasAnnouncement = !!(state?.announcement && enableNotify);
   const waitingList = state?.waiting || [];
   const pendingList = state?.pending || [];
+  const playerMoods: Record<string, { emoji: string; label?: string }> = state?.playerMoods || {};
 
   const filteredWaiting = waitingList.filter((p: any) =>
     `${p.name} ${p.id}`.toLowerCase().includes(searchQueue.toLowerCase())
@@ -78,21 +73,21 @@ export default function QueueTab(props: any) {
     filteredPending.every((p: any) => selectedPending.includes(p.id));
 
   return (
-    <div className="animate-in fade-in duration-200 pb-8">
+    <div className="animate-in fade-in duration-150 pb-8">
       {/* Sticky Controls Header */}
       <div
         className={`sticky ${
-          hasAnnouncement ? 'top-[92px]' : 'top-[56px]'
-        } bg-[#f4f7f6]/95 dark:bg-[#090e14]/95 backdrop-blur-lg pt-3 pb-3 z-40 border-b border-slate-200/70 dark:border-slate-800/70 space-y-2.5`}
+          hasAnnouncement ? 'top-[100px]' : 'top-[64px]'
+        } bg-[#f4f8ff]/92 dark:bg-[#050b18]/92 backdrop-blur-xl pt-3 pb-3 z-40 border-b border-blue-100/80 dark:border-white/[0.08] space-y-2.5`}
       >
         {/* Sub-tab Segmented Control */}
-        <div className="grid grid-cols-2 p-1 bg-slate-200/70 dark:bg-slate-800/80 rounded-2xl gap-1">
+        <div className="grid grid-cols-2 p-1 apple-glass rounded-2xl gap-1">
           <button
             onClick={() => setQueueSubTab('waiting')}
-            className={`py-2.5 text-xs font-extrabold rounded-xl transition-all flex items-center justify-center gap-1.5 ${
+            className={`py-2.5 text-xs font-extrabold rounded-xl transition flex items-center justify-center gap-1.5 ${
               queueSubTab === 'waiting'
-                ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                ? 'bg-gradient-to-b from-blue-600 to-blue-700 text-white shadow-[0_4px_12px_-3px_rgba(37,99,235,0.5)]'
+                : 'text-slate-600 dark:text-slate-400 hover:text-blue-700 dark:hover:text-slate-200'
             }`}
           >
             <Users className="w-4 h-4" />
@@ -101,10 +96,10 @@ export default function QueueTab(props: any) {
 
           <button
             onClick={() => setQueueSubTab('pending')}
-            className={`py-2.5 text-xs font-extrabold rounded-xl transition-all flex items-center justify-center gap-1.5 ${
+            className={`py-2.5 text-xs font-extrabold rounded-xl transition flex items-center justify-center gap-1.5 ${
               queueSubTab === 'pending'
-                ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                ? 'bg-gradient-to-b from-blue-600 to-blue-700 text-white shadow-[0_4px_12px_-3px_rgba(37,99,235,0.5)]'
+                : 'text-slate-600 dark:text-slate-400 hover:text-blue-700 dark:hover:text-slate-200'
             }`}
           >
             <UserPlus className="w-4 h-4" />
@@ -119,7 +114,7 @@ export default function QueueTab(props: any) {
 
         {/* Search Bar */}
         <div className="relative">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-blue-400 pointer-events-none" />
           <input
             type="text"
             placeholder={
@@ -129,13 +124,13 @@ export default function QueueTab(props: any) {
             }
             value={currentSearch}
             onChange={(e) => setCurrentSearch(e.target.value)}
-            className="w-full pl-10 pr-9 py-2.5 border border-slate-200 dark:border-slate-800 rounded-xl text-sm outline-none bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 focus:ring-2 focus:ring-emerald-500 transition shadow-sm"
+            className="w-full pl-10 pr-9 py-2.5 apple-glass rounded-2xl text-sm outline-none text-slate-900 dark:text-white placeholder:text-slate-400 focus:ring-2 focus:ring-blue-500/60 transition"
           />
           {currentSearch && (
             <button
               onClick={() => setCurrentSearch('')}
               aria-label="ล้างคำค้นหา"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-700 dark:text-slate-400 flex items-center justify-center"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-blue-50 dark:bg-slate-800 text-slate-500 hover:text-slate-700 dark:text-slate-400 flex items-center justify-center"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -146,7 +141,7 @@ export default function QueueTab(props: any) {
         {admin && selected.length > 0 && queueSubTab === 'waiting' && (
           <button
             onClick={handleMatchSelected}
-            className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold py-3 rounded-xl shadow-sm active:scale-[0.99] transition flex items-center justify-center gap-2"
+            className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold py-3 rounded-xl shadow-sm active:scale-[0.99] transition flex items-center justify-center gap-2"
           >
             <Users className="w-4 h-4" />
             จัดทีมแทรกคิวถัดไป ({selected.length}/4 คน)
@@ -164,7 +159,7 @@ export default function QueueTab(props: any) {
                   setSelectedPending(filteredPending.map((p: any) => p.id));
                 }
               }}
-              className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
+              className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-blue-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 transition shrink-0"
             >
               {allPendingSelected ? 'ยกเลิกเลือกทั้งหมด' : `เลือกทั้งหมด (${filteredPending.length})`}
             </button>
@@ -172,7 +167,7 @@ export default function QueueTab(props: any) {
             {selectedPending.length > 0 && (
               <button
                 onClick={handleBulkApprove}
-                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold py-2.5 rounded-xl shadow-sm active:scale-[0.99] transition flex items-center justify-center gap-2"
+                className="flex-1 bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold py-2.5 rounded-xl shadow-sm active:scale-[0.99] transition flex items-center justify-center gap-2"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 อนุมัติที่เลือก ({selectedPending.length} คน)
@@ -186,13 +181,13 @@ export default function QueueTab(props: any) {
       <div className="space-y-2.5 pt-3">
         {queueSubTab === 'waiting' ? (
           waitingList.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/60 dark:bg-slate-900/40 py-12 text-center flex flex-col items-center gap-2">
-              <Users className="w-9 h-9 text-slate-300 dark:text-slate-600" />
+            <div className="rounded-3xl border border-dashed border-blue-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/40 py-12 text-center flex flex-col items-center gap-2">
+              <Users className="w-9 h-9 text-blue-300 dark:text-slate-600" />
               <p className="text-sm font-bold text-slate-600 dark:text-slate-300">ยังไม่มีผู้เล่นรอคิว</p>
               <p className="text-xs text-slate-400 dark:text-slate-500">รายชื่อที่อนุมัติแล้วจะมาแสดงเรียงลำดับที่นี่</p>
             </div>
           ) : filteredWaiting.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/60 dark:bg-slate-900/40 py-10 text-center">
+            <div className="rounded-3xl border border-dashed border-blue-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/40 py-10 text-center">
               <p className="text-sm font-bold text-slate-600 dark:text-slate-300">ไม่พบผู้เล่น "{searchQueue}"</p>
             </div>
           ) : (
@@ -208,7 +203,7 @@ export default function QueueTab(props: any) {
               const teamBadge =
                 selIndex !== -1 ? (
                   selIndex < 2 ? (
-                    <span className="bg-sky-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
+                    <span className="bg-blue-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
                       Team A
                     </span>
                   ) : (
@@ -221,6 +216,8 @@ export default function QueueTab(props: any) {
               const isManualPrev = manualPreviewIds.has(String(p.id));
               const isAutoPrev = autoPreviewIds.has(String(p.id));
               const inPreviewStatus = isManualPrev ? 'จับคู่แล้ว' : isAutoPrev ? 'คิวถัดไป' : null;
+              const mood = playerMoods[String(p.id)];
+              const pTheme = getSkillTheme(p.skill);
 
               return (
                 <div
@@ -229,18 +226,18 @@ export default function QueueTab(props: any) {
                     if (!admin || isPaused || inPreviewStatus === 'จับคู่แล้ว') return;
                     toggleSelect(p.id);
                   }}
-                  className={`p-3.5 rounded-2xl border flex items-center justify-between gap-2.5 transition-all ${
+                  className={`queue-row-opt p-3.5 rounded-[22px] apple-glass apple-card-hover flex items-center justify-between gap-2.5 ${
                     admin && !isPaused && inPreviewStatus !== 'จับคู่แล้ว'
-                      ? 'cursor-pointer hover:border-emerald-300 dark:hover:border-emerald-700'
+                      ? 'cursor-pointer hover:border-blue-400/70'
                       : ''
-                  } ${inPreviewStatus === 'จับคู่แล้ว' ? 'opacity-85' : ''} ${
+                  } ${inPreviewStatus === 'จับคู่แล้ว' ? 'opacity-95' : ''} ${
                     isSel
-                      ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/35 ring-1 ring-emerald-400/50'
+                      ? 'ring-2 ring-blue-500 shadow-[0_0_20px_-6px_rgba(37,99,235,0.45)]'
                       : isPaused
-                      ? 'border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/50 opacity-65'
+                      ? 'opacity-60'
                       : isMe
-                      ? 'border-amber-300 dark:border-amber-700/70 bg-amber-50/40 dark:bg-amber-950/20 shadow-soft'
-                      : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-soft'
+                      ? 'apple-me-glow'
+                      : ''
                   }`}
                 >
                   {/* Left: Rank + Avatar + Info */}
@@ -250,9 +247,7 @@ export default function QueueTab(props: any) {
                     </span>
 
                     <div
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center text-sm font-extrabold shrink-0 shadow-sm ${getSkillColor(
-                        Math.ceil(p.skill)
-                      )}`}
+                      className={`w-10 h-10 rounded-2xl flex items-center justify-center text-sm font-black shrink-0 ${pTheme.avatar}`}
                     >
                       {displayName.charAt(0).toUpperCase()}
                     </div>
@@ -263,33 +258,42 @@ export default function QueueTab(props: any) {
                           {displayName}
                         </span>
                         {isPaused && (
-                          <span className="text-[10px] bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-bold px-1.5 py-0.5 rounded-md">
+                          <span className="text-[10px] bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-400/35 font-bold px-1.5 py-0.5 rounded-full">
                             พักคิว
                           </span>
                         )}
                         {teamBadge}
                         {isMe && (
-                          <span className="text-[10px] bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 font-extrabold px-1.5 py-0.5 rounded-md">
+                          <span className="text-[10px] bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 font-black px-2 py-0.5 rounded-full">
                             คุณ
+                          </span>
+                        )}
+                        {mood?.emoji && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-500/20 text-blue-800 dark:text-sky-200 border border-blue-200/80 dark:border-blue-400/30">
+                            <span>{mood.emoji}</span>
+                            {mood.label && <span className="max-w-[96px] truncate">{mood.label}</span>}
                           </span>
                         )}
                       </div>
 
                       <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                          Lv {formatSkill(p.skill)}
+                        <span
+                          className={`inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full ${pTheme.lvBadge}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${pTheme.dot}`} />
+                          Lv {formatSkillValue(p.skill)}
                         </span>
                         {playCount > 0 && (
-                          <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50/70 dark:bg-white/[0.06] border border-blue-100 dark:border-white/[0.08] text-slate-600 dark:text-slate-300">
                             {playCount} เกม
                           </span>
                         )}
                         {inPreviewStatus && (
                           <span
-                            className={`text-[10px] px-2 py-0.5 rounded-full font-bold inline-flex items-center gap-1 ${
+                            className={`text-[10px] px-2 py-0.5 rounded-full font-bold inline-flex items-center gap-1 border ${
                               inPreviewStatus === 'จับคู่แล้ว'
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                : 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300'
+                                ? 'bg-blue-600/12 text-blue-700 dark:text-blue-300 border-blue-400/35'
+                                : 'bg-sky-500/12 text-sky-700 dark:text-sky-300 border-sky-400/35'
                             }`}
                           >
                             <Eye className="w-3 h-3" />
@@ -310,7 +314,7 @@ export default function QueueTab(props: any) {
                             disabled={originalIdx <= 0}
                             title="เลื่อนคิวขึ้น"
                             aria-label={`เลื่อน ${displayName} ขึ้น`}
-                            className="w-7 h-8 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-30 text-slate-600 dark:text-slate-300 rounded-lg flex items-center justify-center active:scale-95 transition"
+                            className="w-7 h-8 bg-blue-50 hover:bg-blue-100 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-30 text-blue-700 dark:text-slate-300 rounded-lg flex items-center justify-center active:scale-95 transition"
                           >
                             <ArrowUp className="w-3.5 h-3.5" />
                           </button>
@@ -319,7 +323,7 @@ export default function QueueTab(props: any) {
                             disabled={originalIdx >= waitingList.length - 1}
                             title="เลื่อนคิวลง"
                             aria-label={`เลื่อน ${displayName} ลง`}
-                            className="w-7 h-8 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-30 text-slate-600 dark:text-slate-300 rounded-lg flex items-center justify-center active:scale-95 transition"
+                            className="w-7 h-8 bg-blue-50 hover:bg-blue-100 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-30 text-blue-700 dark:text-slate-300 rounded-lg flex items-center justify-center active:scale-95 transition"
                           >
                             <ArrowDown className="w-3.5 h-3.5" />
                           </button>
@@ -359,25 +363,26 @@ export default function QueueTab(props: any) {
             })
           )
         ) : pendingList.length === 0 ? (
-          <div className="rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/60 dark:bg-slate-900/40 py-12 text-center flex flex-col items-center gap-2">
-            <UserCheck className="w-9 h-9 text-slate-300 dark:text-slate-600" />
+          <div className="rounded-3xl border border-dashed border-blue-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/40 py-12 text-center flex flex-col items-center gap-2">
+            <UserCheck className="w-9 h-9 text-blue-300 dark:text-slate-600" />
             <p className="text-sm font-bold text-slate-600 dark:text-slate-300">ไม่มีรายการรออนุมัติ</p>
             <p className="text-xs text-slate-400 dark:text-slate-500">คำขอ Check In ใหม่จะปรากฏที่นี่</p>
           </div>
         ) : filteredPending.length === 0 ? (
-          <div className="rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/60 dark:bg-slate-900/40 py-10 text-center">
+          <div className="rounded-3xl border border-dashed border-blue-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/40 py-10 text-center">
             <p className="text-sm font-bold text-slate-600 dark:text-slate-300">ไม่พบผู้เล่น "{searchPending}"</p>
           </div>
         ) : (
           filteredPending.map((p: any) => {
             const isChecked = selectedPending.includes(p.id);
+            const pTheme = getSkillTheme(p.skill);
             return (
               <div
                 key={p.id}
-                className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 transition-all ${
+                className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 transition ${
                   isChecked
-                    ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/35'
-                    : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-soft'
+                    ? 'border-blue-500 bg-blue-50/80 dark:bg-blue-950/40'
+                    : 'apple-glass'
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -391,7 +396,7 @@ export default function QueueTab(props: any) {
                       }}
                       className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center shrink-0 transition ${
                         isChecked
-                          ? 'bg-emerald-600 border-emerald-600 text-white'
+                          ? 'bg-blue-600 border-blue-600 text-white'
                           : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800'
                       }`}
                     >
@@ -400,9 +405,7 @@ export default function QueueTab(props: any) {
                   )}
 
                   <div
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center text-sm font-extrabold shrink-0 shadow-sm ${getSkillColor(
-                      Math.ceil(p.skill)
-                    )}`}
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center text-sm font-extrabold shrink-0 ${pTheme.avatar}`}
                   >
                     {p.name.charAt(0).toUpperCase()}
                   </div>
@@ -417,7 +420,7 @@ export default function QueueTab(props: any) {
                       )}
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-                      Lv {formatSkill(p.skill)} · ID {p.id}
+                      Lv {formatSkillValue(p.skill)} · ID {p.id}
                     </div>
                   </div>
                 </div>
@@ -426,7 +429,7 @@ export default function QueueTab(props: any) {
                   <div className="flex gap-1.5 shrink-0">
                     <button
                       onClick={() => handleApproveProcess(p)}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-xl text-xs font-bold shadow-sm active:scale-95 transition flex items-center gap-1"
+                      className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-xl text-xs font-bold shadow-sm active:scale-95 transition flex items-center gap-1"
                     >
                       <Check className="w-3.5 h-3.5" /> อนุมัติ
                     </button>

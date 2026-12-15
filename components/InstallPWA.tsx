@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { Download, X, Smartphone } from 'lucide-react';
+import { Download, X } from 'lucide-react';
 
 export default function InstallPWA() {
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
@@ -50,14 +50,16 @@ export default function InstallPWA() {
   if (isStandalone || !showPopup) return null;
 
   return (
-    <div className="fixed bottom-24 left-4 right-4 md:left-auto md:right-5 md:bottom-6 md:w-96 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl p-4 rounded-3xl shadow-2xl z-[70] border border-slate-200 dark:border-slate-800 animate-in slide-in-from-bottom-4 duration-300">
+    <div className="fixed bottom-24 left-4 right-4 md:left-auto md:right-5 md:bottom-6 md:w-96 bg-white/95 dark:bg-[#0c162a]/95 backdrop-blur-xl p-4 rounded-3xl shadow-2xl z-[70] border border-blue-200/80 dark:border-blue-400/20 animate-in slide-in-from-bottom-4 duration-300">
       <div className="flex items-start justify-between gap-3 mb-2.5">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
-            <Smartphone className="w-5 h-5" />
-          </div>
+          <img
+            src="/icon.png"
+            alt="Badminton Club"
+            className="w-9 h-9 rounded-xl shadow-sm bg-white shrink-0"
+          />
           <div>
-            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">ติดตั้งแอปลงเครื่อง</h3>
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">ติดตั้งแอป Badminton Club</h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">เพื่อรับแจ้งเตือนถึงคิวได้ทันที</p>
           </div>
         </div>
@@ -77,7 +79,7 @@ export default function InstallPWA() {
       ) : deferredPrompt ? (
         <Button
           onClick={handleInstallClick}
-          className="w-full mt-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl py-2.5 flex items-center justify-center gap-2"
+          className="w-full mt-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl py-2.5 flex items-center justify-center gap-2"
         >
           <Download className="w-4 h-4" /> ติดตั้งแอปลงหน้าจอหลัก
         </Button>

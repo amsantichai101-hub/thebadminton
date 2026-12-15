@@ -16,7 +16,11 @@ function getSessionSecret(): Buffer | null {
     return crypto.createHash('sha256').update(explicit).digest();
   }
   const pin = getConfiguredPin();
-  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const serviceKey = (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SECRET_KEY ||
+    ''
+  ).trim();
   if (!pin && !serviceKey) return null;
   return crypto
     .createHash('sha256')

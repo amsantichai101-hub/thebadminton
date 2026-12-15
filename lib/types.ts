@@ -61,6 +61,12 @@ export type PreviewMatch = {
   reasons?: string[];
 };
 
+export type PlayerMood = {
+  emoji: string;
+  label?: string;
+  updatedAt?: string;
+};
+
 export type AppState = {
   courtNames: string[];
   announcement: string;
@@ -81,6 +87,7 @@ export type AppState = {
   playing: PlayingMatch[];
   previewQueue: PreviewMatch[];
   manualPreviews: PreviewMatch[];
+  playerMoods?: Record<string, PlayerMood>;
   serverTime: string;
 };
 

@@ -7,10 +7,10 @@ Queue, matchmaking, court management, web push, and analytics system built on Ne
 Create `.env.local` (never commit secrets or database passwords to git) with:
 
 ```env
-# Supabase
+# Supabase (supports both legacy anon/service_role and new publishable/secret keys)
 NEXT_PUBLIC_SUPABASE_URL=https://<your-project>.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=<your-anon-key>
-SUPABASE_SERVICE_ROLE_KEY=<your-service-role-key>
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<your-publishable-key> # or NEXT_PUBLIC_SUPABASE_ANON_KEY
+SUPABASE_SECRET_KEY=<your-secret-key>                       # or SUPABASE_SERVICE_ROLE_KEY
 
 # Admin Authentication
 ADMIN_PIN=<strong-admin-pin>

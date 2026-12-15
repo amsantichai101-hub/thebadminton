@@ -17,20 +17,20 @@ import {
   Trash2,
   RefreshCw,
   ShieldCheck,
+  SmilePlus,
 } from 'lucide-react';
-
-const formatSkill = (s: number) => {
-  const num = Number(s || 0);
-  if (!Number.isFinite(num) || num <= 0) return '-';
-  return Number.isInteger(num) ? String(num) : num.toFixed(1);
-};
+import {
+  getSkillTheme,
+  formatSkillValue,
+  getDisplaySkillNumber,
+  MOOD_PRESETS,
+} from '@/lib/skillTheme';
 
 export default function ProfileTab(props: any) {
   const {
     activeTab,
     myProfile,
     openCheckIn,
-    getSkillColor,
     getMySkillLevel,
     getSkillName,
     realPlayCount,
@@ -42,6 +42,8 @@ export default function ProfileTab(props: any) {
     logout,
     state,
     globalPreview,
+    enableNotify,
+    toggleEnableNotify,
     playStartTime,
     setPlayStartTime,
     playEndTime,
@@ -64,12 +66,19 @@ export default function ProfileTab(props: any) {
     clearBrowserData,
     APP_VERSION,
     toggleGlobalPreviewState,
+    openMoodPicker,
+    updateMyMood,
+    clearMyMood,
+    isSavingMood,
   } = props;
 
   if (activeTab !== 'profile') return null;
 
   const rawSkill = getMySkillLevel ? getMySkillLevel() : 0;
-  const skillLevel = Math.ceil(rawSkill || 0);
+  const displaySkill = getDisplaySkillNumber(rawSkill);
+  const playerMoods: Record<string, { emoji: string; label?: string }> = state?.playerMoods || {};
+  const myMood = myProfile?.id ? playerMoods[String(myProfile.id)] : undefined;
+
   const filteredPlayHistory = (myPlayHistory || [])
     .filter(
       (h: any) =>
@@ -81,69 +90,129 @@ export default function ProfileTab(props: any) {
     .reverse();
 
   return (
-    <div className="animate-in fade-in duration-200 pt-3 pb-8 space-y-5">
+    <div className="animate-in fade-in duration-150 pt-3 pb-8 space-y-5">
       <h2 className="font-extrabold text-base text-slate-900 dark:text-white px-0.5">โปรไฟล์ส่วนตัว</h2>
 
       {!myProfile ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 text-center shadow-soft flex flex-col items-center gap-3">
-          <div className="w-16 h-16 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/60 dark:border-emerald-800/60 rounded-2xl flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+        <div className="apple-glass rounded-[28px] p-6 text-center flex flex-col items-center gap-3">
+          <div className="w-16 h-16 bg-blue-50 dark:bg-blue-500/15 border border-blue-200/80 dark:border-blue-400/30 rounded-2xl flex items-center justify-center text-blue-600 dark:text-sky-300">
             <User className="w-8 h-8" />
           </div>
           <div>
             <h3 className="font-extrabold text-base text-slate-900 dark:text-white">ยังไม่ได้ Check In เข้าคิว</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              ลงชื่อเพื่อดูสถิติการเล่นวันนี้และรับการแจ้งเตือนเมื่อถึงคิว
+              ลงชื่อเพื่อดูสถิติการเล่นวันนี้ ตั้งป้ายอารมณ์ และรับการแจ้งเตือนเมื่อถึงคิว
             </p>
           </div>
           <button
             onClick={openCheckIn}
-            className="w-full max-w-xs mt-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm py-3 rounded-xl active:scale-95 transition shadow-sm flex items-center justify-center gap-2"
+            className="w-full max-w-xs mt-1 bg-gradient-to-r from-blue-600 to-sky-500 hover:brightness-110 text-white font-bold text-sm py-3 rounded-2xl active:scale-95 transition shadow-[0_8px_20px_-6px_rgba(37,99,235,0.55)] flex items-center justify-center gap-2"
           >
             <CheckCircle2 className="w-4 h-4" /> Check In เข้าคิว
           </button>
         </div>
       ) : (
         <>
-          {/* Player Profile Card */}
-          <section className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 shadow-soft relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-40 h-40 bg-emerald-500/10 dark:bg-emerald-500/15 rounded-full blur-3xl -mr-14 -mt-14 pointer-events-none" />
-
+          {/* Player Profile Card (Apple Blue & White) */}
+          <section className="apple-glass rounded-[28px] p-5 relative overflow-hidden">
             <div className="flex items-center gap-4 mb-5 relative z-10">
               <div
-                className={`w-16 h-16 rounded-2xl flex items-center justify-center text-2xl font-black shadow-md shrink-0 ${getSkillColor(
-                  skillLevel
-                )}`}
+                className={`w-16 h-16 rounded-2xl flex items-center justify-center text-2xl font-black shrink-0 ${getSkillTheme(rawSkill).avatar}`}
               >
                 {myProfile.name.charAt(0).toUpperCase()}
               </div>
               <div className="min-w-0">
-                <h3 className="font-extrabold text-xl text-slate-900 dark:text-white truncate">
+                <h3 className="font-extrabold text-xl text-slate-900 dark:text-white truncate tracking-tight">
                   {myProfile.name}
                 </h3>
                 <div className="text-xs font-mono text-slate-500 dark:text-slate-400 mt-0.5">
                   ID: {myProfile.id}
                 </div>
                 <div className="mt-2 flex items-center gap-1.5 flex-wrap">
-                  <span className="text-xs font-bold bg-emerald-50 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 px-2.5 py-0.5 rounded-full border border-emerald-200/70 dark:border-emerald-800/60">
-                    Lv {formatSkill(rawSkill)} · {getSkillName(skillLevel)}
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-xs font-extrabold px-2.5 py-0.5 rounded-full ${getSkillTheme(rawSkill).lvBadge}`}
+                  >
+                    <span className={`w-2 h-2 rounded-full ${getSkillTheme(rawSkill).dot}`} />
+                    Lv {formatSkillValue(rawSkill)} · {getSkillName(displaySkill)}
                   </span>
+                  {myMood?.emoji && (
+                    <span className="inline-flex items-center gap-1 text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-blue-50 dark:bg-blue-500/20 text-blue-800 dark:text-sky-200 border border-blue-200/80 dark:border-blue-400/35">
+                      <span>{myMood.emoji}</span>
+                      {myMood.label && <span>{myMood.label}</span>}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
 
+            {/* Quick Mood Tag Bar */}
+            {updateMyMood && (
+              <div className="mb-5 p-3.5 rounded-2xl bg-blue-50/65 dark:bg-white/[0.04] border border-blue-100 dark:border-white/[0.08] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                    <SmilePlus className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+                    ป้ายอารมณ์วันนี้ (เพื่อนในคิวเห็นทันที)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {myMood && clearMyMood && (
+                      <button
+                        type="button"
+                        disabled={isSavingMood}
+                        onClick={clearMyMood}
+                        className="text-[11px] font-bold text-slate-500 hover:text-rose-600 px-2 py-0.5 rounded-lg"
+                      >
+                        เอาออก
+                      </button>
+                    )}
+                    {openMoodPicker && (
+                      <button
+                        type="button"
+                        onClick={openMoodPicker}
+                        className="text-[11px] font-bold text-blue-700 dark:text-sky-300 bg-white dark:bg-white/[0.08] px-2.5 py-1 rounded-lg border border-blue-200/80 dark:border-white/[0.1] hover:bg-blue-50 transition"
+                      >
+                        ตั้งเอง...
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {MOOD_PRESETS.slice(0, 6).map((preset) => {
+                    const active =
+                      myMood?.emoji === preset.emoji && (myMood?.label || '') === preset.label;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        disabled={isSavingMood}
+                        onClick={() => updateMyMood(preset.emoji, preset.label)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition active:scale-95 ${
+                          active
+                            ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                            : 'bg-white dark:bg-slate-900/80 text-slate-700 dark:text-slate-200 border-blue-100 dark:border-white/[0.1] hover:border-blue-300'
+                        }`}
+                      >
+                        <span>{preset.emoji}</span>
+                        <span>{preset.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3 mb-5 relative z-10">
-              <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 p-4 rounded-2xl text-center">
+              <div className="bg-blue-50/50 dark:bg-white/[0.04] border border-blue-100/90 dark:border-white/[0.08] p-4 rounded-2xl text-center">
                 <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1 mb-1">
-                  <Play className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> เล่นไปแล้ววันนี้
+                  <Play className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" /> เล่นไปแล้ววันนี้
                 </div>
                 <div className="text-2xl font-black text-slate-900 dark:text-white tabular-nums">
                   {realPlayCount} <span className="text-xs font-bold text-slate-500">เกม</span>
                 </div>
               </div>
 
-              <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 p-4 rounded-2xl text-center">
+              <div className="bg-blue-50/50 dark:bg-white/[0.04] border border-blue-100/90 dark:border-white/[0.08] p-4 rounded-2xl text-center">
                 <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1 mb-1">
-                  <Clock className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" /> เวลาโดยประมาณ
+                  <Clock className="w-3.5 h-3.5 text-sky-500 dark:text-sky-400" /> เวลาโดยประมาณ
                 </div>
                 <div className="text-2xl font-black text-slate-900 dark:text-white tabular-nums">
                   ~{realPlayTime} <span className="text-xs font-bold text-slate-500">นาที</span>
@@ -153,7 +222,7 @@ export default function ProfileTab(props: any) {
 
             <button
               onClick={openSignOut}
-              className="w-full bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 font-bold text-xs py-3 rounded-xl transition active:scale-[0.99] border border-rose-200/70 dark:border-rose-800/60 flex items-center justify-center gap-2"
+              className="w-full bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 font-bold text-xs py-3 rounded-2xl transition active:scale-[0.99] border border-rose-200 dark:border-rose-400/35 flex items-center justify-center gap-2"
             >
               <LogOut className="w-4 h-4" /> ออกจากระบบคิว (Sign Out)
             </button>
@@ -162,9 +231,9 @@ export default function ProfileTab(props: any) {
           {/* Today's Match History */}
           <section>
             <h3 className="font-extrabold text-sm text-slate-700 dark:text-slate-300 mb-2.5 flex items-center gap-2 px-0.5">
-              <Activity className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> ประวัติการลงสนามวันนี้
+              <Activity className="w-4 h-4 text-blue-600 dark:text-sky-400" /> ประวัติการลงสนามวันนี้
             </h3>
-            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 shadow-soft">
+            <div className="apple-glass rounded-3xl p-4">
               {filteredPlayHistory.length === 0 ? (
                 <div className="text-center text-xs text-slate-400 dark:text-slate-500 py-6">
                   ยังไม่มีประวัติการลงสนามในวันนี้
@@ -176,9 +245,9 @@ export default function ProfileTab(props: any) {
                       <div className="text-xs font-bold text-slate-400 dark:text-slate-500 w-12 text-right tabular-nums shrink-0">
                         {h.time}
                       </div>
-                      <div className="flex-1 bg-slate-50 dark:bg-slate-800/70 px-3.5 py-2.5 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between gap-2">
+                      <div className="flex-1 bg-blue-50/50 dark:bg-white/[0.04] px-3.5 py-2.5 rounded-2xl border border-blue-100/80 dark:border-white/[0.08] flex items-center justify-between gap-2">
                         <div className="font-bold text-xs text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-                          <MapPin className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                          <MapPin className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
                           {h.court || 'Court'}
                         </div>
                         <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -194,16 +263,16 @@ export default function ProfileTab(props: any) {
         </>
       )}
 
-      {/* Admin Console */}
-      <section className="bg-slate-900 dark:bg-slate-900/95 text-slate-100 rounded-3xl p-5 shadow-lg border border-slate-800">
+      {/* Admin Console (Midnight Sapphire Accent) */}
+      <section className="bg-[#0b1730] dark:bg-[#0a1428] text-slate-100 rounded-3xl p-5 shadow-lg border border-blue-900/60">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center border border-emerald-500/25">
+            <div className="w-9 h-9 rounded-xl bg-blue-500/20 text-sky-300 flex items-center justify-center border border-blue-400/30">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
               <h3 className="font-extrabold text-sm text-white">Admin Console</h3>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-blue-200/70">
                 {admin ? 'ยืนยันสิทธิ์ฝั่งเซิร์ฟเวอร์แล้ว' : 'สำหรับผู้จัดก๊วนและแอดมินสนาม'}
               </p>
             </div>
@@ -212,7 +281,7 @@ export default function ProfileTab(props: any) {
           {!admin ? (
             <button
               onClick={auth}
-              className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-4 py-2 rounded-xl font-bold shadow-sm transition active:scale-95"
+              className="bg-blue-600 hover:bg-blue-500 text-white text-xs px-4 py-2 rounded-xl font-bold shadow-sm transition active:scale-95"
             >
               เข้าสู่ระบบ
             </button>
@@ -229,8 +298,26 @@ export default function ProfileTab(props: any) {
         {admin && (
           <div className="space-y-4 pt-1">
             {/* Automation & Policy Switches */}
-            <div className="bg-slate-950/60 p-4 rounded-2xl border border-slate-800 space-y-4">
+            <div className="bg-slate-950/60 p-4 rounded-2xl border border-blue-900/50 space-y-4">
               <div className="flex justify-between items-center gap-3">
+                <div>
+                  <div className="text-xs font-bold text-white">ระบบแจ้งเตือนและแถบประกาศ (EnableNotify)</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    เปิดเพื่อให้ส่ง Web Push ถึงผู้เล่นและแสดงแถบประกาศด้านบน
+                  </div>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    className="sr-only peer"
+                    checked={Boolean(enableNotify)}
+                    onChange={(e) => toggleEnableNotify && toggleEnableNotify(e.target.checked)}
+                  />
+                  <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-500" />
+                </label>
+              </div>
+
+              <div className="border-t border-slate-800/80 pt-4 flex justify-between items-center gap-3">
                 <div>
                   <div className="text-xs font-bold text-white">Auto Match (จัดลงสนามอัตโนมัติบนเซิร์ฟเวอร์)</div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
@@ -244,7 +331,7 @@ export default function ProfileTab(props: any) {
                     checked={Boolean(state?.autoMatch)}
                     onChange={(e) => toggleAutoMatch(e.target.checked)}
                   />
-                  <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500" />
+                  <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-500" />
                 </label>
               </div>
 
@@ -280,7 +367,7 @@ export default function ProfileTab(props: any) {
                     checked={Boolean(state?.autoApprove)}
                     onChange={(e) => toggleAutoApprove(e.target.checked)}
                   />
-                  <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-violet-500" />
+                  <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-500" />
                 </label>
               </div>
 
@@ -305,7 +392,7 @@ export default function ProfileTab(props: any) {
 
             {/* Play Time & Match Mode */}
             <div className="grid grid-cols-1 gap-3">
-              <div className="bg-slate-950/60 p-3.5 rounded-2xl border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="bg-slate-950/60 p-3.5 rounded-2xl border border-blue-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <span className="text-xs font-bold text-slate-300">เวลาเปิดก๊วน (เวลาไทย)</span>
                 <div className="flex items-center gap-2">
                   <input
@@ -313,7 +400,7 @@ export default function ProfileTab(props: any) {
                     value={playStartTime}
                     onChange={(e) => setPlayStartTime(e.target.value)}
                     style={{ colorScheme: 'dark' }}
-                    className="bg-slate-800 text-white text-xs px-2.5 py-2 rounded-xl border border-slate-700 w-28 outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="bg-slate-800 text-white text-xs px-2.5 py-2 rounded-xl border border-slate-700 w-28 outline-none focus:ring-2 focus:ring-blue-500"
                   />
                   <span className="text-slate-500 text-xs">ถึง</span>
                   <input
@@ -321,25 +408,25 @@ export default function ProfileTab(props: any) {
                     value={playEndTime}
                     onChange={(e) => setPlayEndTime(e.target.value)}
                     style={{ colorScheme: 'dark' }}
-                    className="bg-slate-800 text-white text-xs px-2.5 py-2 rounded-xl border border-slate-700 w-28 outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="bg-slate-800 text-white text-xs px-2.5 py-2 rounded-xl border border-slate-700 w-28 outline-none focus:ring-2 focus:ring-blue-500"
                   />
                   <button
                     onClick={savePlayTime}
-                    className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-3.5 py-2 rounded-xl font-bold active:scale-95 transition"
+                    className="bg-blue-600 hover:bg-blue-500 text-white text-xs px-3.5 py-2 rounded-xl font-bold active:scale-95 transition"
                   >
                     บันทึก
                   </button>
                 </div>
               </div>
 
-              <div className="bg-slate-950/60 p-3.5 rounded-2xl border border-slate-800">
+              <div className="bg-slate-950/60 p-3.5 rounded-2xl border border-blue-900/50">
                 <label className="text-xs font-bold mb-2 block text-slate-300">
                   โหมดจัดคิว (ซิงค์ข้ามทุกอุปกรณ์)
                 </label>
                 <select
                   value={matchMode}
                   onChange={(e) => updateMatchMode(e.target.value)}
-                  className="w-full px-3 py-2.5 border border-slate-700 rounded-xl text-xs bg-slate-800 text-white outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                  className="w-full px-3 py-2.5 border border-slate-700 rounded-xl text-xs bg-slate-800 text-white outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
                 >
                   <option value="smart">Smart (ในทีมห่าง ≤ 2, ระหว่างทีมห่าง ≤ 1, กันคู่ซ้ำ)</option>
                   <option value="balanced">Balanced (สมดุลทีมใกล้เคียงที่สุด)</option>
@@ -355,7 +442,7 @@ export default function ProfileTab(props: any) {
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={executeAutoMatch}
-                className="col-span-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold py-3 rounded-xl active:scale-[0.99] flex items-center justify-center gap-2 transition"
+                className="col-span-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold py-3 rounded-xl active:scale-[0.99] flex items-center justify-center gap-2 transition"
               >
                 <Play className="w-4 h-4" /> ปล่อยคิวลงสนามว่างทันที
               </button>
@@ -371,7 +458,7 @@ export default function ProfileTab(props: any) {
                 onClick={openAddMember}
                 className="bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold py-3 rounded-xl flex items-center justify-center gap-1.5 border border-slate-700/80 transition active:scale-95"
               >
-                <Plus className="w-4 h-4 text-emerald-400" /> เพิ่มสมาชิก
+                <Plus className="w-4 h-4 text-sky-400" /> เพิ่มสมาชิก
               </button>
 
               <button
@@ -385,21 +472,21 @@ export default function ProfileTab(props: any) {
                 onClick={() => setFullscreen(true)}
                 className="col-span-2 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold py-3 rounded-xl flex items-center justify-center gap-2 border border-slate-700/80 transition active:scale-[0.99]"
               >
-                <Monitor className="w-4 h-4 text-emerald-400" /> เปิดหน้าจอ Live Board (โหมดเปิดจออัตโนมัติ)
+                <Monitor className="w-4 h-4 text-sky-400" /> เปิดหน้าจอ Live Board (โหมดเปิดจออัตโนมัติ)
               </button>
 
               <button
                 onClick={exportRegisteredToday}
-                className="col-span-2 bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition active:scale-[0.99]"
+                className="col-span-2 bg-sky-700 hover:bg-sky-600 text-white text-xs font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition active:scale-[0.99]"
               >
-                <Download className="w-4 h-4" /> รายงานผู้ลงทะเบียนวันนี้
+                <Download className="w-4 h-4" /> Export ผู้ลงทะเบียนรายวัน (CSV)
               </button>
 
               <button
                 onClick={showAnalyticsMenu}
                 className="bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold py-3 rounded-xl flex items-center justify-center gap-1.5 border border-slate-700/80 transition active:scale-95"
               >
-                <PieChart className="w-4 h-4 text-violet-400" /> Analytics
+                <PieChart className="w-4 h-4 text-sky-400" /> Analytics
               </button>
 
               <button
@@ -425,13 +512,13 @@ export default function ProfileTab(props: any) {
         <div className="flex gap-2 w-full max-w-[260px]">
           <button
             onClick={clearBrowserData}
-            className="flex-1 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold py-2.5 rounded-xl transition border border-slate-200 dark:border-slate-800 flex items-center justify-center gap-1.5"
+            className="flex-1 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-bold py-2.5 rounded-xl transition border border-blue-100 dark:border-slate-800 flex items-center justify-center gap-1.5"
           >
             <Trash2 className="w-3.5 h-3.5" /> ล้างแคช
           </button>
           <button
             onClick={() => window.location.reload()}
-            className="flex-1 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-xs font-bold py-2.5 rounded-xl transition border border-emerald-200/70 dark:border-emerald-800/60 flex items-center justify-center gap-1.5"
+            className="flex-1 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-sky-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-xs font-bold py-2.5 rounded-xl transition border border-blue-200/70 dark:border-blue-800/60 flex items-center justify-center gap-1.5"
           >
             <RefreshCw className="w-3.5 h-3.5" /> รีเฟรชแอป
           </button>

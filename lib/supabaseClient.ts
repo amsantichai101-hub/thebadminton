@@ -23,8 +23,16 @@ function isValidSupabaseUrl(value: string): boolean {
 }
 
 const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
-const supabaseAnonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
-const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+const supabaseAnonKey = (
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+  ''
+).trim();
+const serviceRoleKey = (
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  process.env.SUPABASE_SECRET_KEY ||
+  ''
+).trim();
 
 const hasValidUrl = isValidSupabaseUrl(supabaseUrl);
 const hasValidAnonKey = isNonPlaceholderValue(supabaseAnonKey);
@@ -57,7 +65,7 @@ export function isSupabaseAdminConfigured(): boolean {
 export function requireSupabaseAdmin(): SupabaseClient {
   if (!supabaseAdmin) {
     throw new Error(
-      'Supabase admin client is not configured. Check NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.'
+      'Supabase admin client is not configured. Check NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SECRET_KEY).'
     );
   }
   return supabaseAdmin;

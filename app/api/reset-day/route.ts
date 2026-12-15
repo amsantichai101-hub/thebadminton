@@ -41,6 +41,18 @@ export async function POST(req: Request) {
       );
     }
 
+    // Best-effort clear daily PlayerMoods (non-fatal)
+    try {
+      const { error: moodErr } = await s
+        .from('system_config')
+        .upsert({ key: 'PlayerMoods', value: '{}' }, { onConflict: 'key' });
+      if (moodErr) {
+        console.error('[/api/reset-day] Clear PlayerMoods warning:', moodErr.message);
+      }
+    } catch (moodCatchErr) {
+      console.error('[/api/reset-day] Clear PlayerMoods error:', moodCatchErr);
+    }
+
     invalidateStateCache();
     return NextResponse.json({
       status: 'success',

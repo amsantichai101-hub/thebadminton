@@ -4,7 +4,9 @@ import {
   normalizeMatchMode,
   type AppState,
   type ManualPreviewRow,
+  type PlayerMood,
   type PlayingMatch,
+  type PreviewMatch,
   type WaitingPlayer,
 } from '@/lib/types';
 import { generatePreviewQueue, type MatchHistory } from '@/utils/matchmaking';
@@ -119,6 +121,69 @@ export function buildTodayHistoryFromLogs(logs: MatchLogMini[]): MatchHistory[] 
   return history;
 }
 
+export function parsePlayerMoods(raw?: string | null): Record<string, PlayerMood> {
+  if (!raw || typeof raw !== 'string') return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {};
+    }
+    const out: Record<string, PlayerMood> = {};
+    for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
+      const id = String(key || '').trim();
+      if (!id || !val || typeof val !== 'object' || Array.isArray(val)) continue;
+      const rec = val as Record<string, unknown>;
+      const emoji = typeof rec.emoji === 'string' ? rec.emoji.trim() : '';
+      if (!emoji) continue;
+      const entry: PlayerMood = { emoji };
+      if (typeof rec.label === 'string' && rec.label.trim()) {
+        entry.label = rec.label.trim();
+      }
+      if (typeof rec.updatedAt === 'string' && rec.updatedAt.trim()) {
+        entry.updatedAt = rec.updatedAt.trim();
+      }
+      out[id] = entry;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function extractPlayersFromPreviewMatch(
+  match?: PreviewMatch | null
+): Array<{ id: string; name: string }> {
+  if (!match) return [];
+  const players = [
+    match.teams[0][0],
+    match.teams[0][1],
+    match.teams[1][0],
+    match.teams[1][1],
+  ];
+  return players
+    .filter((p) => Boolean(p?.id) && !p.isPaused)
+    .map((p) => ({ id: String(p.id), name: String(p.name) }));
+}
+
+export async function resolveNextWarmupPlayers(
+  fallback: Array<{ id: string; name: string }> = []
+): Promise<Array<{ id: string; name: string }>> {
+  try {
+    const fresh = await fetchFreshPublicState();
+    const firstEligible = fresh.previewQueue.find((m) => {
+      const ps = [m.teams[0][0], m.teams[0][1], m.teams[1][0], m.teams[1][1]];
+      return ps.every((p) => Boolean(p?.id) && !p.isPaused);
+    });
+    const q1 = extractPlayersFromPreviewMatch(firstEligible);
+    if (q1.length > 0) {
+      return q1;
+    }
+  } catch (err) {
+    console.error('[stateCache] resolveNextWarmupPlayers fallback:', err);
+  }
+  return fallback;
+}
+
 export async function fetchFreshPublicState(): Promise<PublicAppState> {
   const s = requireSupabaseAdmin();
   const { startIso: todayStartIso } = getBangkokDayRange();
@@ -188,14 +253,40 @@ export async function fetchFreshPublicState(): Promise<PublicAppState> {
     avgMatchDuration = Math.max(5, Math.min(45, Math.round(sum / durations.length)));
   }
 
-  const waiting = (waitingRes.data || []).map((r) => mapWaitingRow(r as Record<string, unknown>));
-  const pending = (pendingRes.data || []).map((r) => mapWaitingRow(r as Record<string, unknown>));
   const playing = (playingRes.data || []).map((r) => mapPlayingRow(r as Record<string, unknown>));
+  const activePlayerIds = new Set<string>();
+  for (const m of playing) {
+    if (m.p1Id) activePlayerIds.add(m.p1Id);
+    if (m.p2Id) activePlayerIds.add(m.p2Id);
+    if (m.p3Id) activePlayerIds.add(m.p3Id);
+    if (m.p4Id) activePlayerIds.add(m.p4Id);
+  }
+
+  const waiting = (waitingRes.data || [])
+    .map((r) => mapWaitingRow(r as Record<string, unknown>))
+    .filter((p) => Boolean(p.id) && !activePlayerIds.has(p.id));
+  const pending = (pendingRes.data || []).map((r) => mapWaitingRow(r as Record<string, unknown>));
   const manualRows = (manualRes.data || []) as ManualPreviewRow[];
 
   const todayHistory = buildTodayHistoryFromLogs(logs);
   const previewQueue = generatePreviewQueue(waiting, manualRows, matchMode, todayHistory, now);
   const manualPreviews = previewQueue.filter((m) => m.isManual);
+
+  const presentPlayerIds = new Set<string>(activePlayerIds);
+  for (const p of waiting) {
+    if (p.id) presentPlayerIds.add(p.id);
+  }
+  for (const p of pending) {
+    if (p.id) presentPlayerIds.add(p.id);
+  }
+
+  const allMoods = parsePlayerMoods(getConfig('PlayerMoods'));
+  const playerMoods: Record<string, PlayerMood> = {};
+  for (const [pid, mood] of Object.entries(allMoods)) {
+    if (presentPlayerIds.has(pid)) {
+      playerMoods[pid] = mood;
+    }
+  }
 
   return {
     courtNames: effectiveCourtNames,
@@ -216,6 +307,7 @@ export async function fetchFreshPublicState(): Promise<PublicAppState> {
     playing,
     previewQueue,
     manualPreviews,
+    playerMoods,
     serverTime: now.toISOString(),
   };
 }
