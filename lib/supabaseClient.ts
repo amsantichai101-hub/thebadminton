@@ -9,30 +9,50 @@ const PLACEHOLDER_PATTERNS = [
   'xxx',
 ];
 
+function cleanEnvValue(value: string | undefined): string {
+  const trimmed = (value || '').trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
 function isNonPlaceholderValue(value: string): boolean {
-  const trimmed = value.trim();
+  const trimmed = cleanEnvValue(value);
   if (!trimmed) return false;
   const lower = trimmed.toLowerCase();
   return !PLACEHOLDER_PATTERNS.some((pattern) => lower.includes(pattern));
 }
 
 function isValidSupabaseUrl(value: string): boolean {
-  const trimmed = value.trim();
+  const trimmed = cleanEnvValue(value);
   if (!/^https?:\/\/[^/\s]+/i.test(trimmed)) return false;
   return isNonPlaceholderValue(trimmed);
 }
 
-const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
-const supabaseAnonKey = (
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-  ''
-).trim();
-const serviceRoleKey = (
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  process.env.SUPABASE_SECRET_KEY ||
-  ''
-).trim();
+function pickFirstValidKey(...candidates: Array<string | undefined>): string {
+  for (const candidate of candidates) {
+    const cleaned = cleanEnvValue(candidate);
+    if (isNonPlaceholderValue(cleaned)) {
+      return cleaned;
+    }
+  }
+  return '';
+}
+
+const supabaseUrl = cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_URL);
+const supabaseAnonKey = pickFirstValidKey(
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+);
+const serviceRoleKey = pickFirstValidKey(
+  process.env.SUPABASE_SECRET_KEY,
+  process.env.SUPABASE_SERVICE_ROLE_KEY
+);
 
 const hasValidUrl = isValidSupabaseUrl(supabaseUrl);
 const hasValidAnonKey = isNonPlaceholderValue(supabaseAnonKey);
