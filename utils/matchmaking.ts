@@ -901,7 +901,7 @@ export function resolveManualPreviews(
     const reasons = getDuplicateReasonsFromIndex([p1, p2], [p3, p4], index);
 
     resolved.push({
-      dbId: typeof row.id === 'number' ? row.id : null,
+      dbId: row.id != null && String(row.id).trim() !== '' ? row.id : null,
       matchId: String(row.court_name || `manual-${row.id}`),
       isManual: true,
       matchNumber: resolved.length + 1,
@@ -938,7 +938,7 @@ export function generatePreviewQueue(
   const normalizedManualRows: ManualPreviewRow[] = manualPreviews.map((m, idx) => {
     if ('teams' in m) {
       return {
-        id: typeof m.dbId === 'number' ? m.dbId : idx + 1,
+        id: m.dbId != null && String(m.dbId).trim() !== '' ? m.dbId : idx + 1,
         court_name: m.matchId,
         p1_id: m.teams[0][0].id,
         p2_id: m.teams[0][1].id,

@@ -818,7 +818,9 @@ begin
   from unnest(string_to_array(coalesce(nullif(v_courts_raw, ''), 'Court 1, Court 2'), ',')) as c
   where btrim(c) <> '';
 
-  if v_requested_court <> '' and not exists (
+  if v_requested_court <> ''
+     and v_requested_court = any(v_court_list)
+     and not exists (
     select 1 from public.active_courts where court = v_requested_court
   ) then
     v_target_court := v_requested_court;
@@ -886,8 +888,9 @@ begin
   delete from public.player_queue where id = any(p_player_ids);
 
   -- Clean up matching manual preview(s) and any stale previews containing these 4 players
+  -- Cast id::text so this works whether manual_previews.id is uuid or bigint
   delete from public.manual_previews
-  where (p_manual_preview_id is not null and id = p_manual_preview_id)
+  where (p_manual_preview_id is not null and id::text = p_manual_preview_id::text)
      or (p_manual_court_name is not null and court_name = p_manual_court_name)
      or court_name = v_target_court
      or p1_id = any(p_player_ids)
@@ -1166,17 +1169,18 @@ declare
 begin
   perform pg_advisory_xact_lock(hashtext('start_match_global'));
 
-  delete from public.active_court_players;
-  delete from public.active_courts;
+  -- Always include WHERE true to satisfy Supabase pg_safeupdate
+  delete from public.active_court_players where true;
+  delete from public.active_courts where true;
   get diagnostics v_courts = row_count;
 
-  delete from public.player_queue;
+  delete from public.player_queue where true;
   get diagnostics v_waiting = row_count;
 
-  delete from public.pending_queue;
+  delete from public.pending_queue where true;
   get diagnostics v_pending = row_count;
 
-  delete from public.manual_previews;
+  delete from public.manual_previews where true;
   get diagnostics v_previews = row_count;
 
   insert into public.system_config (key, value)

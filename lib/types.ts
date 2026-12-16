@@ -51,7 +51,7 @@ export type PlayingMatch = {
 };
 
 export type PreviewMatch = {
-  dbId?: number | null;
+  dbId?: string | number | null;
   matchId: string;
   isManual: boolean;
   matchNumber: number;
@@ -94,7 +94,7 @@ export type AppState = {
 export type Player = WaitingPlayer;
 
 export type ManualPreviewRow = {
-  id: number;
+  id: string | number;
   court_name: string;
   p1_id: string;
   p2_id: string;

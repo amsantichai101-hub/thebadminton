@@ -107,10 +107,30 @@ export async function POST(req: Request) {
       );
     }
 
+    let effectiveQueueStatus: string | undefined = rpcRes.status;
+
+    // When an Admin explicitly checks in a player with autoApprove (e.g. Add Member / Guest),
+    // promote directly from pending_queue -> player_queue even for first-time players/guests.
+    if (
+      isAdmin &&
+      body?.autoApprove !== false &&
+      effectiveQueueStatus === 'pending' &&
+      rpcRes.id
+    ) {
+      const { data: apRaw, error: apErr } = await s.rpc('rpc_approve_players', {
+        p_ids: [String(rpcRes.id)],
+      });
+      if (!apErr && (apRaw as { ok?: boolean } | null)?.ok) {
+        effectiveQueueStatus = 'waiting';
+      } else if (apErr) {
+        console.error('[/api/checkin] Admin auto-approve fallback error:', apErr.message);
+      }
+    }
+
     invalidateStateCache();
 
     let autoMatched = 0;
-    if (rpcRes.status === 'waiting' && autoMatchEnabled) {
+    if (effectiveQueueStatus === 'waiting' && autoMatchEnabled) {
       try {
         const autoRes = await runServerAutoMatch();
         autoMatched = autoRes.matchesStarted;
@@ -126,9 +146,12 @@ export async function POST(req: Request) {
       name: rpcRes.name,
       skill: Number(rpcRes.skill ?? sanitizedSkill),
       type: rpcRes.type ?? (isGuest ? 'Guest' : 'Emp'),
-      queueStatus: rpcRes.status,
+      queueStatus: effectiveQueueStatus,
       isReturning: Boolean(rpcRes.is_returning),
-      message: rpcRes.message || `ลงชื่อเรียบร้อย (${rpcRes.id})`,
+      message:
+        effectiveQueueStatus === 'waiting'
+          ? `เข้าคิวรอเรียบร้อย (${rpcRes.id})`
+          : rpcRes.message || `ลงชื่อเรียบร้อย (${rpcRes.id})`,
       generatedId: isGuest ? rpcRes.id : undefined,
       autoMatched,
     });

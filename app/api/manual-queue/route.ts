@@ -15,7 +15,7 @@ type UpsertInput = {
 };
 
 type ExistingPreviewRow = {
-  id: number;
+  id: string | number;
   court_name: string;
   p1_id: string;
   p2_id: string;
@@ -65,7 +65,7 @@ export async function POST(req: Request) {
     const isBatch = body?.action === 'batch';
 
     let upserts: UpsertInput[] = [];
-    const deleteIdSet = new Set<number>();
+    const deleteIdSet = new Set<string>();
     const deleteCourtSet = new Set<string>();
 
     if (isBatch) {
@@ -76,8 +76,8 @@ export async function POST(req: Request) {
 
       if (Array.isArray(body?.deleteIds)) {
         for (const rawId of body.deleteIds) {
-          const n = Number(rawId);
-          if (Number.isFinite(n) && n > 0) deleteIdSet.add(n);
+          const cleanId = rawId != null ? String(rawId).trim() : '';
+          if (cleanId) deleteIdSet.add(cleanId);
         }
       }
       if (Array.isArray(body?.deleteCourtNames)) {
@@ -170,12 +170,13 @@ export async function POST(req: Request) {
     }
 
     const existingRows = (existingRes.data || []) as ExistingPreviewRow[];
-    const existingById = new Map<number, ExistingPreviewRow>();
+    const existingById = new Map<string, ExistingPreviewRow>();
     const occupiedByOtherPreview = new Map<string, string>();
 
     for (const row of existingRows) {
-      existingById.set(row.id, row);
-      const isBeingDeleted = deleteIdSet.has(row.id) || deleteCourtSet.has(row.court_name);
+      const rowIdKey = String(row.id ?? '').trim();
+      if (rowIdKey) existingById.set(rowIdKey, row);
+      const isBeingDeleted = deleteIdSet.has(rowIdKey) || deleteCourtSet.has(row.court_name);
       const isBeingReplaced = upsertCourtSet.has(row.court_name);
       if (isBeingDeleted || isBeingReplaced) continue;
 
@@ -348,10 +349,10 @@ export async function DELETE(req: Request) {
     if (unauthorized) return unauthorized;
 
     const body = await req.json().catch(() => ({}));
-    const id = body?.id != null && body.id !== '' ? Number(body.id) : null;
+    const rawId = body?.id != null ? String(body.id).trim() : '';
     const courtName = body?.court_name != null ? String(body.court_name).trim() : '';
 
-    if ((id === null || !Number.isFinite(id)) && !courtName) {
+    if (!rawId && !courtName) {
       return NextResponse.json(
         { status: 'error', ok: false, message: 'Missing deletion criteria (id or court_name)' },
         { status: 400 }
@@ -361,8 +362,8 @@ export async function DELETE(req: Request) {
     const s = requireSupabaseAdmin();
     let query = s.from('manual_previews').delete();
 
-    if (id !== null && Number.isFinite(id)) {
-      query = query.eq('id', id);
+    if (rawId) {
+      query = query.eq('id', rawId);
     } else {
       query = query.eq('court_name', courtName);
     }

@@ -1,4 +1,5 @@
 import { requireSupabaseAdmin } from '@/lib/supabaseClient';
+import { startMatchSafely } from '@/lib/matchStart';
 import {
   buildTodayHistoryFromLogs,
   invalidateStateCache,
@@ -29,16 +30,6 @@ export type AutoMatchRunResult = {
   lastNextWaiting: MatchPlayerSummary[];
   reason?: string;
   reasonMessage?: string;
-};
-
-type RpcStartMatchResult = {
-  ok?: boolean;
-  error?: string;
-  message?: string;
-  court?: string;
-  match_group?: string;
-  players?: Array<{ id: string; name: string; skill?: number; type?: string }>;
-  next_waiting?: Array<{ id: string; name: string }>;
 };
 
 export async function runServerAutoMatch(options?: {
@@ -189,45 +180,40 @@ export async function runServerAutoMatch(options?: {
       candidate.teams[1][1].id,
     ];
 
-    const { data: rpcRaw, error: rpcErr } = await s.rpc('rpc_start_match', {
-      p_court: court,
-      p_player_ids: orderedIds,
-      p_manual_preview_id: candidate.isManual ? (candidate.dbId ?? null) : null,
-      p_manual_court_name: candidate.isManual ? candidate.matchId : null,
+    const startRes = await startMatchSafely({
+      playerIds: orderedIds,
+      requestedCourt: court,
+      manualPreviewId: candidate.isManual ? (candidate.dbId ?? null) : null,
+      manualCourtName: candidate.isManual ? candidate.matchId : null,
     });
 
-    if (rpcErr) {
-      console.error('[autoMatch] rpc_start_match error:', rpcErr.message);
-      break;
-    }
-
-    const rpcRes = (rpcRaw || {}) as RpcStartMatchResult;
-
-    if (!rpcRes.ok) {
-      if (rpcRes.error === 'NO_COURT_AVAILABLE') {
+    if (!startRes.ok) {
+      if (startRes.error === 'NO_COURT_AVAILABLE') {
         break;
       }
       // Another concurrent request grabbed one of these players or this manual preview
       const removeSet = new Set(orderedIds);
       remainingWaiting = remainingWaiting.filter((p) => !removeSet.has(p.id));
       if (candidate.isManual) {
-        remainingManualRows = remainingManualRows.filter((r) => r.id !== candidate.dbId);
+        remainingManualRows = remainingManualRows.filter(
+          (r) => String(r.id) !== String(candidate.dbId) && r.court_name !== candidate.matchId
+        );
       }
       continue;
     }
 
-    const players: MatchPlayerSummary[] = (rpcRes.players || []).map((p) => ({
+    const players: MatchPlayerSummary[] = (startRes.players || []).map((p) => ({
       id: String(p.id),
       name: String(p.name),
     }));
 
     startedMatches.push({
-      court: String(rpcRes.court || court),
-      matchGroup: String(rpcRes.match_group || ''),
+      court: String(startRes.court || court),
+      matchGroup: String(startRes.matchGroup || ''),
       players,
     });
 
-    lastNextWaiting = (rpcRes.next_waiting || []).map((p) => ({
+    lastNextWaiting = (startRes.nextWaiting || []).map((p) => ({
       id: String(p.id),
       name: String(p.name),
     }));
@@ -236,7 +222,8 @@ export async function runServerAutoMatch(options?: {
     remainingWaiting = remainingWaiting.filter((p) => !usedSet.has(p.id));
     remainingManualRows = remainingManualRows.filter(
       (r) =>
-        r.id !== candidate.dbId &&
+        String(r.id) !== String(candidate.dbId) &&
+        r.court_name !== candidate.matchId &&
         !usedSet.has(String(r.p1_id)) &&
         !usedSet.has(String(r.p2_id)) &&
         !usedSet.has(String(r.p3_id)) &&

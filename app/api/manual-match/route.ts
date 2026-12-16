@@ -1,21 +1,11 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/adminAuth';
+import { startMatchSafely } from '@/lib/matchStart';
 import { invalidateStateCache, resolveNextWarmupPlayers } from '@/lib/stateCache';
-import { requireSupabaseAdmin } from '@/lib/supabaseClient';
 import { sendMatchStartNotifications } from '@/lib/webpush';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
-
-type RpcStartMatchResult = {
-  ok?: boolean;
-  error?: string;
-  message?: string;
-  court?: string;
-  match_group?: string;
-  players?: Array<{ id: string; name: string; skill?: number; type?: string }>;
-  next_waiting?: Array<{ id: string; name: string }>;
-};
 
 export async function POST(req: Request) {
   try {
@@ -46,39 +36,30 @@ export async function POST(req: Request) {
 
     const court = body?.court != null ? String(body.court).trim() : '';
     const manualPreviewId =
-      body?.manualPreviewId != null && Number.isFinite(Number(body.manualPreviewId))
-        ? Number(body.manualPreviewId)
+      body?.manualPreviewId != null && String(body.manualPreviewId).trim() !== ''
+        ? String(body.manualPreviewId).trim()
         : null;
     const manualCourtName =
       body?.manualCourtName != null && String(body.manualCourtName).trim()
         ? String(body.manualCourtName).trim()
         : null;
 
-    const s = requireSupabaseAdmin();
-    const { data: rpcRaw, error: rpcErr } = await s.rpc('rpc_start_match', {
-      p_court: court,
-      p_player_ids: orderedUniqueIds,
-      p_manual_preview_id: manualPreviewId,
-      p_manual_court_name: manualCourtName,
+    const result = await startMatchSafely({
+      playerIds: orderedUniqueIds,
+      requestedCourt: court || null,
+      manualPreviewId,
+      manualCourtName,
     });
 
-    if (rpcErr) {
-      return NextResponse.json(
-        { status: 'error', ok: false, error: rpcErr.message, message: rpcErr.message },
-        { status: 500 }
-      );
-    }
-
-    const rpcRes = (rpcRaw || {}) as RpcStartMatchResult;
-    if (!rpcRes.ok) {
+    if (!result.ok) {
       const badRequestErrors = new Set(['INVALID_PLAYERS', 'DUPLICATE_PLAYERS']);
-      const statusCode = rpcRes.error && badRequestErrors.has(rpcRes.error) ? 400 : 409;
+      const statusCode = result.error && badRequestErrors.has(result.error) ? 400 : 409;
       return NextResponse.json(
         {
           status: 'error',
           ok: false,
-          error: rpcRes.error || 'START_MATCH_FAILED',
-          message: rpcRes.message || 'ไม่สามารถจัดลงสนามได้',
+          error: result.error || 'START_MATCH_FAILED',
+          message: result.message || 'ไม่สามารถจัดลงสนามได้',
         },
         { status: statusCode }
       );
@@ -86,16 +67,12 @@ export async function POST(req: Request) {
 
     invalidateStateCache();
 
-    const startedPlayers = (rpcRes.players || []).map((p) => ({
+    const startedPlayers = (result.players || []).map((p) => ({
       id: String(p.id),
       name: String(p.name),
     }));
-    const rpcNextWaiting = (rpcRes.next_waiting || []).map((p) => ({
-      id: String(p.id),
-      name: String(p.name),
-    }));
-    const nextWaiting = await resolveNextWarmupPlayers(rpcNextWaiting);
-    const assignedCourt = String(rpcRes.court || court);
+    const nextWaiting = await resolveNextWarmupPlayers(result.nextWaiting || []);
+    const assignedCourt = String(result.court || court);
 
     try {
       await sendMatchStartNotifications(
@@ -110,8 +87,8 @@ export async function POST(req: Request) {
       status: 'success',
       ok: true,
       court: assignedCourt,
-      matchGroup: rpcRes.match_group,
-      players: rpcRes.players || [],
+      matchGroup: result.matchGroup,
+      players: result.players || [],
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Manual match failed';

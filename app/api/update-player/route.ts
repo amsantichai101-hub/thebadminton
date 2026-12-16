@@ -135,7 +135,20 @@ export async function POST(req: Request) {
     if (nextId !== targetId) queueUpdate.id = nextId;
     if (cleanedName !== undefined) queueUpdate.name = cleanedName;
     if (normalizedSkill !== undefined) queueUpdate.skill = normalizedSkill;
-    if (isPausedValue !== undefined) queueUpdate.is_paused = isPausedValue;
+    if (isPausedValue !== undefined) {
+      queueUpdate.is_paused = isPausedValue;
+      // Strip legacy "(พัก)" tag from name when unpausing so stateCache won't keep marking them paused
+      if (isPausedValue === false && cleanedName === undefined) {
+        const { data: curRow } = await s
+          .from('player_queue')
+          .select('name')
+          .eq('id', targetId)
+          .maybeSingle();
+        if (curRow?.name && String(curRow.name).includes('(พัก)')) {
+          queueUpdate.name = stripPausedTag(String(curRow.name));
+        }
+      }
+    }
 
     if (
       Object.keys(regUpdate).length === 0 &&

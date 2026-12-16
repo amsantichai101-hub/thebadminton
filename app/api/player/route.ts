@@ -261,20 +261,39 @@ export async function GET(req: Request) {
         .from('player_registry')
         .select('id, name, latest_skill, last_seen, total_visits, type')
         .eq('id', cleanQuery)
-        .limit(1),
+        .limit(5),
       s
         .from('player_registry')
         .select('id, name, latest_skill, last_seen, total_visits, type')
         .ilike('name', `%${escapedLike}%`)
         .order('last_seen', { ascending: false })
-        .limit(1),
+        .limit(15),
     ]);
 
     if (exactRes.error) throw exactRes.error;
     if (nameRes.error) throw nameRes.error;
 
-    const match = exactRes.data?.[0] || nameRes.data?.[0];
+    const seenIds = new Set<string>();
+    const combinedMatches: RegistryRow[] = [];
+    for (const row of [...(exactRes.data || []), ...(nameRes.data || [])] as RegistryRow[]) {
+      const rid = String(row.id ?? '').trim();
+      if (!rid || seenIds.has(rid)) continue;
+      seenIds.add(rid);
+      combinedMatches.push(row);
+    }
+
+    const match = combinedMatches[0];
     if (match) {
+      const list = combinedMatches.map((m) => ({
+        id: m.id,
+        name: m.name,
+        skill: Number(m.latest_skill ?? 2),
+        displaySkill: mapDisplaySkill(m.latest_skill ?? 2),
+        lastSeen: m.last_seen,
+        totalVisits: Number(m.total_visits ?? 0),
+        type: m.type || 'Emp',
+      }));
+
       return NextResponse.json({
         found: true,
         id: match.id,
@@ -284,6 +303,8 @@ export async function GET(req: Request) {
         lastSeen: match.last_seen,
         totalVisits: Number(match.total_visits ?? 0),
         type: match.type || 'Emp',
+        list,
+        data: list,
       });
     }
 

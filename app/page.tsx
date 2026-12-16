@@ -2033,6 +2033,25 @@ export default function Home() {
           body: JSON.stringify(r.value),
         })
         const data = await res.json().catch(() => ({}))
+        const alreadyActiveErrors = new Set(['ALREADY_WAITING', 'ALREADY_PLAYING', 'ALREADY_PENDING'])
+        if (
+          res.status === 409 &&
+          data?.error &&
+          alreadyActiveErrors.has(String(data.error)) &&
+          (data?.id || r.value.id)
+        ) {
+          const syncedId = String(data?.id || r.value.id)
+          const syncedName = String(r.value.name || syncedId)
+          const syncedProfile = { id: syncedId, name: syncedName }
+          localStorage.setItem('myProfile', JSON.stringify(syncedProfile))
+          localStorage.setItem('myProfileSkill', String(r.value.skill ?? 2))
+          setMyProfile(syncedProfile)
+          setActiveTab('home')
+          await refresh(false, true)
+          Toast.fire({ title: `${data?.message || 'คุณอยู่ในระบบคิวแล้ว'} · ผูกโปรไฟล์ให้เรียบร้อย` })
+          return
+        }
+
         if (!res.ok || data?.status === 'error' || data?.ok === false) {
           Toast.fire({ title: data?.message || 'Check In ไม่สำเร็จ' })
           return
@@ -2047,9 +2066,10 @@ export default function Home() {
         setActiveTab('home')
         await refresh(false, true)
 
-        if (data?.status === 'waiting') {
+        const qStatus = data?.queueStatus || data?.status
+        if (qStatus === 'waiting') {
           Toast.fire({ title: 'Check In และเข้าคิวรอเรียบร้อย!' })
-        } else if (data?.status === 'already_active') {
+        } else if (qStatus === 'already_active') {
           Toast.fire({ title: 'คุณอยู่ในระบบคิวแล้ว ซิงค์โปรไฟล์ให้เรียบร้อย' })
         } else {
           Toast.fire({ title: 'Check In เรียบร้อย รอแอดมินอนุมัติเข้าคิว' })
@@ -2163,7 +2183,8 @@ export default function Home() {
           Toast.fire({ title: data?.message || 'เพิ่มสมาชิกไม่สำเร็จ' })
           return
         }
-        if (data?.status === 'pending' && data?.id) {
+        const addedQueueStatus = data?.queueStatus || data?.status
+        if (addedQueueStatus === 'pending' && data?.id) {
           await fetch('/api/approve', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },

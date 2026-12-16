@@ -858,7 +858,13 @@ export default function HomeTab(props: any) {
                               onClick={() =>
                                 handleAction(
                                   `send-${m.matchId}`,
-                                  async () => await confirmSpecificMatch(m, m.courtName)
+                                  async () =>
+                                    await confirmSpecificMatch(
+                                      m,
+                                      m.courtName && (state?.courtNames || []).includes(m.courtName)
+                                        ? m.courtName
+                                        : undefined
+                                    )
                                 )
                               }
                               disabled={isSending}
