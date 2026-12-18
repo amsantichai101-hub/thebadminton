@@ -1,4 +1,4 @@
-import { getBangkokDateStr } from '@/lib/time';
+import { getBangkokDateStr, getBangkokDayRange } from '@/lib/time';
 import {
   normalizeMatchMode,
   type ManualPreviewRow,
@@ -30,9 +30,13 @@ export type MatchHistory = {
 
 export type HistoryIndex = {
   teamSet: Set<string>;
+  teamCount: Map<string, number>;
+  opponentCount: Map<string, number>;
   foursomeSet: Set<string>;
   exactMatchSet: Set<string>;
   pairMeetCount: Map<string, number>;
+  lastMatchPeers: Map<string, Set<string>>;
+  lastPartner: Map<string, string>;
   matchCount: number;
 };
 
@@ -43,6 +47,12 @@ export type ExtractedMatch<T extends Player = Player> = {
   indices: [number, number, number, number];
   isDuplicate: boolean;
   reasons: string[];
+  qualityTag?: string;
+};
+
+export type ExtractMatchOptions = {
+  seed?: number;
+  excludeMatchKeys?: Set<string>;
 };
 
 const COMBOS: ReadonlyArray<readonly [[number, number], [number, number]]> = [
@@ -56,17 +66,24 @@ export function normalizeIds(ids: unknown[]): string[] {
   return [...ids].map(String).sort();
 }
 
-function pairKey(a: string, b: string): string {
+export function pairKey(a: string, b: string): string {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
-function foursomeKey(a: string, b: string, c: string, d: string): string {
+export function foursomeKey(a: string, b: string, c: string, d: string): string {
   const arr = [a, b, c, d].sort();
   return `${arr[0]}|${arr[1]}|${arr[2]}|${arr[3]}`;
 }
 
-function exactMatchKey(t1Key: string, t2Key: string): string {
+export function exactMatchKey(t1Key: string, t2Key: string): string {
   return t1Key < t2Key ? `${t1Key}::${t2Key}` : `${t2Key}::${t1Key}`;
+}
+
+export function buildMatchSignature(
+  t1: readonly [string, string],
+  t2: readonly [string, string]
+): string {
+  return exactMatchKey(pairKey(String(t1[0]), String(t1[1])), pairKey(String(t2[0]), String(t2[1])));
 }
 
 function round1(n: number): number {
@@ -79,7 +96,7 @@ function isPlayerPaused(p: Player): boolean {
 
 function toWaitingPlayer(p: Player): WaitingPlayer {
   const ts = String(p.timestamp ?? p.ts ?? '');
-  const playCount = Number(p.playCount ?? p.play_count ?? 0);
+  const playCount = Math.max(0, Number(p.playCount ?? p.play_count ?? 0) || 0);
   const paused = isPlayerPaused(p);
   return {
     id: String(p.id),
@@ -95,28 +112,45 @@ function toWaitingPlayer(p: Player): WaitingPlayer {
   };
 }
 
-function isSameBangkokDay(dateStr: string, targetDayStr: string): boolean {
+/**
+ * Strictly checks whether a timestamp falls on targetDayStr in Asia/Bangkok timezone.
+ * Missing or invalid timestamps return FALSE so past/corrupt history never leaks into today.
+ */
+function isSameBangkokDayStrict(dateStr: string | undefined, targetDayStr: string): boolean {
+  if (!dateStr || typeof dateStr !== 'string') return false;
   const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return true;
+  if (Number.isNaN(d.getTime())) return false;
   return getBangkokDateStr(d) === targetDayStr;
 }
 
 export function createEmptyHistoryIndex(): HistoryIndex {
   return {
     teamSet: new Set<string>(),
+    teamCount: new Map<string, number>(),
+    opponentCount: new Map<string, number>(),
     foursomeSet: new Set<string>(),
     exactMatchSet: new Set<string>(),
     pairMeetCount: new Map<string, number>(),
+    lastMatchPeers: new Map<string, Set<string>>(),
+    lastPartner: new Map<string, string>(),
     matchCount: 0,
   };
 }
 
 export function cloneHistoryIndex(index: HistoryIndex): HistoryIndex {
+  const lastMatchPeers = new Map<string, Set<string>>();
+  for (const [k, v] of index.lastMatchPeers.entries()) {
+    lastMatchPeers.set(k, new Set(v));
+  }
   return {
     teamSet: new Set(index.teamSet),
+    teamCount: new Map(index.teamCount),
+    opponentCount: new Map(index.opponentCount),
     foursomeSet: new Set(index.foursomeSet),
     exactMatchSet: new Set(index.exactMatchSet),
     pairMeetCount: new Map(index.pairMeetCount),
+    lastMatchPeers,
+    lastPartner: new Map(index.lastPartner),
     matchCount: index.matchCount,
   };
 }
@@ -134,33 +168,58 @@ export function addMatchToHistoryIndex(
 
   const t1Key = pairKey(a, b);
   const t2Key = pairKey(c, d);
+
   index.teamSet.add(t1Key);
   index.teamSet.add(t2Key);
+  index.teamCount.set(t1Key, (index.teamCount.get(t1Key) ?? 0) + 1);
+  index.teamCount.set(t2Key, (index.teamCount.get(t2Key) ?? 0) + 1);
+
   index.foursomeSet.add(foursomeKey(a, b, c, d));
   index.exactMatchSet.add(exactMatchKey(t1Key, t2Key));
 
-  const pairs: Array<[string, string]> = [
-    [a, b],
+  const oppPairs: Array<[string, string]> = [
     [a, c],
     [a, d],
     [b, c],
     [b, d],
-    [c, d],
   ];
-  for (const [x, y] of pairs) {
+  for (const [x, y] of oppPairs) {
+    const pk = pairKey(x, y);
+    index.opponentCount.set(pk, (index.opponentCount.get(pk) ?? 0) + 1);
+  }
+
+  const allPairs: Array<[string, string]> = [
+    [a, b],
+    [c, d],
+    ...oppPairs,
+  ];
+  for (const [x, y] of allPairs) {
     const pk = pairKey(x, y);
     index.pairMeetCount.set(pk, (index.pairMeetCount.get(pk) ?? 0) + 1);
   }
+
+  // Record latest match peers & partner for recency-aware consecutive anti-repeat
+  index.lastMatchPeers.set(a, new Set([b, c, d]));
+  index.lastMatchPeers.set(b, new Set([a, c, d]));
+  index.lastMatchPeers.set(c, new Set([a, b, d]));
+  index.lastMatchPeers.set(d, new Set([a, b, c]));
+  index.lastPartner.set(a, b);
+  index.lastPartner.set(b, a);
+  index.lastPartner.set(c, d);
+  index.lastPartner.set(d, c);
+
   index.matchCount++;
 }
 
 /**
- * Precomputes O(1) lookup structures for today's history in Asia/Bangkok timezone.
+ * Precomputes O(1) lookup structures strictly for TODAY's history in Asia/Bangkok timezone.
+ * Processes chronologically (oldest -> newest) so `lastMatchPeers` & `lastPartner` accurately
+ * reflect each player's most recent game today.
  */
 export function buildHistoryIndex(
   history: MatchHistory[] = [],
   targetDate: Date = new Date(),
-  limit = 100
+  limit = 500
 ): HistoryIndex {
   const index = createEmptyHistoryIndex();
   if (!history || history.length === 0) return index;
@@ -169,22 +228,20 @@ export function buildHistoryIndex(
   const todayEntries = history.filter((h) => {
     if (!h?.t1 || !h?.t2 || h.t1.length < 2 || h.t2.length < 2) return false;
     const dateStr = h.playedAt || h.created_at || h.timestamp;
-    if (!dateStr) return true;
-    return isSameBangkokDay(dateStr, targetDayStr);
+    return isSameBangkokDayStrict(dateStr, targetDayStr);
   });
 
-  const sorted =
-    todayEntries.length > limit
-      ? [...todayEntries]
-          .sort((a, b) => {
-            const ta = new Date(a.playedAt || a.created_at || a.timestamp || 0).getTime();
-            const tb = new Date(b.playedAt || b.created_at || b.timestamp || 0).getTime();
-            return tb - ta;
-          })
-          .slice(0, limit)
-      : todayEntries;
+  // Sort chronologically (oldest first) so latest match overwrites lastMatchPeers/lastPartner
+  const chronological = [...todayEntries].sort((a, b) => {
+    const ta = new Date(a.playedAt || a.created_at || a.timestamp || 0).getTime();
+    const tb = new Date(b.playedAt || b.created_at || b.timestamp || 0).getTime();
+    return ta - tb;
+  });
 
-  for (const h of sorted) {
+  const sliced =
+    chronological.length > limit ? chronological.slice(chronological.length - limit) : chronological;
+
+  for (const h of sliced) {
     addMatchToHistoryIndex(
       index,
       [String(h.t1[0]), String(h.t1[1])],
@@ -211,12 +268,38 @@ function isBlockedInIndex(
   return false;
 }
 
+function computeRecencyPenalty(a: string, b: string, c: string, d: string, index: HistoryIndex): number {
+  if (index.matchCount === 0) return 0;
+  let penalty = 0;
+
+  // Back-to-back same partner (even in relaxed pass, strongly avoid)
+  if (index.lastPartner.get(a) === b || index.lastPartner.get(b) === a) penalty += 3500;
+  if (index.lastPartner.get(c) === d || index.lastPartner.get(d) === c) penalty += 3500;
+
+  // Count how many peers in this match were in each player's very last game today
+  const group = [a, b, c, d];
+  for (let x = 0; x < 4; x++) {
+    const peers = index.lastMatchPeers.get(group[x]);
+    if (!peers) continue;
+    let overlap = 0;
+    for (let y = 0; y < 4; y++) {
+      if (x !== y && peers.has(group[y])) overlap++;
+    }
+    if (overlap >= 3) penalty += 1800;
+    else if (overlap === 2) penalty += 450;
+    else if (overlap === 1) penalty += 90;
+  }
+
+  return penalty;
+}
+
 function computePenaltyFromIndex(
   a: string,
   b: string,
   c: string,
   d: string,
-  index: HistoryIndex
+  index: HistoryIndex,
+  extraRemixWeight = 1
 ): number {
   if (index.matchCount === 0) return 0;
 
@@ -224,10 +307,20 @@ function computePenaltyFromIndex(
   const t1Key = pairKey(a, b);
   const t2Key = pairKey(c, d);
 
-  if (index.exactMatchSet.has(exactMatchKey(t1Key, t2Key))) penalty += 30000;
-  if (index.teamSet.has(t1Key)) penalty += 15000;
-  if (index.teamSet.has(t2Key)) penalty += 15000;
-  if (index.foursomeSet.has(foursomeKey(a, b, c, d))) penalty += 5000;
+  if (index.exactMatchSet.has(exactMatchKey(t1Key, t2Key))) penalty += 40000;
+
+  const t1Times = index.teamCount.get(t1Key) ?? 0;
+  const t2Times = index.teamCount.get(t2Key) ?? 0;
+  if (t1Times > 0) penalty += 18000 * t1Times;
+  if (t2Times > 0) penalty += 18000 * t2Times;
+
+  if (index.foursomeSet.has(foursomeKey(a, b, c, d))) penalty += 7000;
+
+  const oppRepeat =
+    (index.opponentCount.get(pairKey(a, c)) ?? 0) +
+    (index.opponentCount.get(pairKey(a, d)) ?? 0) +
+    (index.opponentCount.get(pairKey(b, c)) ?? 0) +
+    (index.opponentCount.get(pairKey(b, d)) ?? 0);
 
   const pairCounts =
     (index.pairMeetCount.get(t1Key) ?? 0) +
@@ -237,7 +330,8 @@ function computePenaltyFromIndex(
     (index.pairMeetCount.get(pairKey(b, c)) ?? 0) +
     (index.pairMeetCount.get(pairKey(b, d)) ?? 0);
 
-  penalty += pairCounts * 150;
+  penalty += oppRepeat * 260 * extraRemixWeight + pairCounts * 160 * extraRemixWeight;
+  penalty += computeRecencyPenalty(a, b, c, d, index) * extraRemixWeight;
   return penalty;
 }
 
@@ -262,18 +356,18 @@ export function getDuplicateReasonsFromIndex(
   const reasons: string[] = [];
 
   if (index.exactMatchSet.has(exactMatchKey(t1Key, t2Key))) {
-    reasons.push('ซ้ำแบบ 4 คนเดิมเป๊ะ (ทีมเดิมเจอทีมเดิม)');
+    reasons.push('ซ้ำแบบ 4 คนเดิมเป๊ะวันนี้ (ทีมเดิมเจอทีมเดิม)');
     return reasons;
   }
 
   if (index.teamSet.has(t1Key)) {
-    reasons.push(`ซ้ำคู่เดิม (${getName(t1[0])} คู่ ${getName(t1[1])})`);
+    reasons.push(`ซ้ำคู่เดิมวันนี้ (${getName(t1[0])} คู่ ${getName(t1[1])})`);
   }
   if (index.teamSet.has(t2Key)) {
-    reasons.push(`ซ้ำคู่เดิม (${getName(t2[0])} คู่ ${getName(t2[1])})`);
+    reasons.push(`ซ้ำคู่เดิมวันนี้ (${getName(t2[0])} คู่ ${getName(t2[1])})`);
   }
   if (reasons.length === 0 && index.foursomeSet.has(foursomeKey(a, b, c, d))) {
-    reasons.push('ซ้ำกลุ่ม 4 คนเดิม (แค่สลับคู่)');
+    reasons.push('ซ้ำกลุ่ม 4 คนเดิมวันนี้ (แค่สลับคู่)');
   }
 
   return reasons;
@@ -323,6 +417,24 @@ function fisherYatesShuffle<T>(arr: T[], rand: () => number): T[] {
     out[j] = tmp;
   }
   return out;
+}
+
+function deriveQualityTag(
+  mode: MatchMode,
+  diff: number,
+  spread: number,
+  isDuplicate: boolean
+): string {
+  if (isDuplicate) return 'ซ้ำวันนี้';
+  if (mode === 'fair-play') return 'เน้นคนเล่นน้อย';
+  if (mode === 'remix') return 'คละคู่ใหม่';
+  if (mode === 'similar-skill') return spread <= 1 ? 'ฝีมือใกล้กัน' : 'จัดใกล้สุด';
+  if (mode === 'skill-gap') return diff <= 0.5 ? 'คละมือสมดุล' : 'คละมือ';
+  if (mode === 'random') return 'สุ่มไม่ซ้ำ';
+  if (diff === 0) return 'สมดุลเป๊ะ';
+  if (diff <= 0.5) return 'สมดุลมาก';
+  if (diff <= 1) return 'สมดุลดี';
+  return 'คิวอัตโนมัติ';
 }
 
 export function balanceTeams<T extends Player>(
@@ -385,16 +497,340 @@ export function balanceTeams<T extends Player>(
   };
 }
 
+type WindowTables = {
+  skills: Float64Array;
+  playCounts: Uint16Array;
+  minPlayCount: number;
+  waitMinsToday: Float64Array;
+  teamBlocked: Uint8Array;
+  teamCounts: Uint16Array;
+  oppCounts: Uint16Array;
+  pairMeets: Uint16Array;
+  lastPartnerMask: Uint8Array;
+  lastPeerMask: Uint8Array;
+};
+
+function buildWindowTables<T extends Player>(
+  queue: T[],
+  windowSize: number,
+  index: HistoryIndex,
+  targetDate: Date
+): WindowTables {
+  const skills = new Float64Array(windowSize);
+  const playCounts = new Uint16Array(windowSize);
+  const waitMinsToday = new Float64Array(windowSize);
+  const teamBlocked = new Uint8Array(windowSize * windowSize);
+  const teamCounts = new Uint16Array(windowSize * windowSize);
+  const oppCounts = new Uint16Array(windowSize * windowSize);
+  const pairMeets = new Uint16Array(windowSize * windowSize);
+  const lastPartnerMask = new Uint8Array(windowSize * windowSize);
+  const lastPeerMask = new Uint8Array(windowSize * windowSize);
+
+  const nowMs = targetDate.getTime();
+  const { startIso } = getBangkokDayRange(getBangkokDateStr(targetDate));
+  const todayStartMs = new Date(startIso).getTime();
+
+  let minPlayCount = Number.POSITIVE_INFINITY;
+  for (let a = 0; a < windowSize; a++) {
+    skills[a] = Number(queue[a].skill ?? 2);
+    const pc = Math.max(0, Number(queue[a].playCount ?? queue[a].play_count ?? 0) || 0);
+    playCounts[a] = pc;
+    if (pc < minPlayCount) minPlayCount = pc;
+
+    // Clamp player queue timestamp to today's Bangkok start so leftover timestamps
+    // from prior days never create runaway wait-time distortions.
+    const rawTs = queue[a].timestamp ?? queue[a].ts;
+    const tsMs = rawTs ? new Date(rawTs).getTime() : nowMs;
+    const clampedTsMs = Number.isFinite(tsMs) ? Math.max(todayStartMs, Math.min(nowMs, tsMs)) : nowMs;
+    waitMinsToday[a] = Math.min(180, Math.max(0, (nowMs - clampedTsMs) / 60000));
+  }
+  if (!Number.isFinite(minPlayCount)) minPlayCount = 0;
+
+  if (index.matchCount > 0) {
+    for (let a = 0; a < windowSize; a++) {
+      const idA = String(queue[a].id);
+      const lastPeersA = index.lastMatchPeers.get(idA);
+      const lastPartnerA = index.lastPartner.get(idA);
+
+      for (let b = a + 1; b < windowSize; b++) {
+        const idB = String(queue[b].id);
+        const pk = pairKey(idA, idB);
+        const ab = a * windowSize + b;
+        const ba = b * windowSize + a;
+
+        if (index.teamSet.has(pk)) {
+          teamBlocked[ab] = 1;
+          teamBlocked[ba] = 1;
+        }
+        const tc = index.teamCount.get(pk) ?? 0;
+        if (tc > 0) {
+          teamCounts[ab] = tc;
+          teamCounts[ba] = tc;
+        }
+        const oc = index.opponentCount.get(pk) ?? 0;
+        if (oc > 0) {
+          oppCounts[ab] = oc;
+          oppCounts[ba] = oc;
+        }
+        const cnt = index.pairMeetCount.get(pk) ?? 0;
+        if (cnt > 0) {
+          pairMeets[ab] = cnt;
+          pairMeets[ba] = cnt;
+        }
+        if (lastPartnerA === idB || index.lastPartner.get(idB) === idA) {
+          lastPartnerMask[ab] = 1;
+          lastPartnerMask[ba] = 1;
+        }
+        if ((lastPeersA && lastPeersA.has(idB)) || index.lastMatchPeers.get(idB)?.has(idA)) {
+          lastPeerMask[ab] = 1;
+          lastPeerMask[ba] = 1;
+        }
+      }
+    }
+  }
+
+  return {
+    skills,
+    playCounts,
+    minPlayCount,
+    waitMinsToday,
+    teamBlocked,
+    teamCounts,
+    oppCounts,
+    pairMeets,
+    lastPartnerMask,
+    lastPeerMask,
+  };
+}
+
+function hasFoursomeFast<T extends Player>(
+  queue: T[],
+  i: number,
+  j: number,
+  k: number,
+  l: number,
+  windowSize: number,
+  pairMeets: Uint16Array,
+  index: HistoryIndex
+): boolean {
+  if (index.foursomeSet.size === 0) return false;
+  if (
+    pairMeets[i * windowSize + j] === 0 ||
+    pairMeets[i * windowSize + k] === 0 ||
+    pairMeets[i * windowSize + l] === 0 ||
+    pairMeets[j * windowSize + k] === 0 ||
+    pairMeets[j * windowSize + l] === 0 ||
+    pairMeets[k * windowSize + l] === 0
+  ) {
+    return false;
+  }
+  return index.foursomeSet.has(
+    foursomeKey(String(queue[i].id), String(queue[j].id), String(queue[k].id), String(queue[l].id))
+  );
+}
+
+/**
+ * Evaluates a single split (a, b) vs (c, d) in O(1) using precomputed TypedArrays.
+ */
+function scoreCandidateSplit<T extends Player>(
+  mode: MatchMode,
+  queue: T[],
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  tuple: readonly [number, number, number, number],
+  windowSize: number,
+  tables: WindowTables,
+  index: HistoryIndex,
+  fourRepeat: boolean,
+  relaxedPass: boolean
+): { score: number; diff: number; spread: number; blocked: boolean } {
+  const {
+    skills,
+    playCounts,
+    minPlayCount,
+    waitMinsToday,
+    teamBlocked,
+    teamCounts,
+    oppCounts,
+    pairMeets,
+    lastPartnerMask,
+    lastPeerMask,
+  } = tables;
+
+  const t1Dup = teamBlocked[a * windowSize + b] === 1;
+  const t2Dup = teamBlocked[c * windowSize + d] === 1;
+  const blocked = fourRepeat || t1Dup || t2Dup;
+
+  const s1a = skills[a];
+  const s1b = skills[b];
+  const s2a = skills[c];
+  const s2b = skills[d];
+
+  const minS = Math.min(s1a, s1b, s2a, s2b);
+  const maxS = Math.max(s1a, s1b, s2a, s2b);
+  const spread = round1(maxS - minS);
+  const d1 = Math.abs(s1a - s1b);
+  const d2 = Math.abs(s2a - s2b);
+  const diff = round1(Math.abs(s1a + s1b - (s2a + s2b)));
+
+  const [i, j, k, l] = tuple;
+
+  // History penalties (today only)
+  const pairSum =
+    pairMeets[i * windowSize + j] +
+    pairMeets[i * windowSize + k] +
+    pairMeets[i * windowSize + l] +
+    pairMeets[j * windowSize + k] +
+    pairMeets[j * windowSize + l] +
+    pairMeets[k * windowSize + l];
+
+  const oppSum =
+    oppCounts[a * windowSize + c] +
+    oppCounts[a * windowSize + d] +
+    oppCounts[b * windowSize + c] +
+    oppCounts[b * windowSize + d];
+
+  const t1RepeatCnt = teamCounts[a * windowSize + b];
+  const t2RepeatCnt = teamCounts[c * windowSize + d];
+
+  const backToBackPartner =
+    (lastPartnerMask[a * windowSize + b] ? 1 : 0) +
+    (lastPartnerMask[c * windowSize + d] ? 1 : 0);
+
+  const recentPeerOverlap =
+    lastPeerMask[a * windowSize + b] +
+    lastPeerMask[a * windowSize + c] +
+    lastPeerMask[a * windowSize + d] +
+    lastPeerMask[b * windowSize + c] +
+    lastPeerMask[b * windowSize + d] +
+    lastPeerMask[c * windowSize + d];
+
+  const exactRepeat =
+    relaxedPass &&
+    index.exactMatchSet.size > 0 &&
+    index.exactMatchSet.has(
+      exactMatchKey(
+        pairKey(String(queue[a].id), String(queue[b].id)),
+        pairKey(String(queue[c].id), String(queue[d].id))
+      )
+    );
+
+  const remixMultiplier = mode === 'remix' ? 3 : 1;
+  const historyPenalty =
+    (exactRepeat ? 45000 : 0) +
+    (t1RepeatCnt * 18000 + t2RepeatCnt * 18000) +
+    (fourRepeat ? 7500 : 0) +
+    backToBackPartner * 3500 * remixMultiplier +
+    recentPeerOverlap * 240 * remixMultiplier +
+    oppSum * 240 * remixMultiplier +
+    pairSum * 150 * remixMultiplier;
+
+  // Fairness & anti-starvation (strictly today's play counts & today-clamped wait times)
+  const excessGames =
+    (playCounts[i] - minPlayCount) +
+    (playCounts[j] - minPlayCount) +
+    (playCounts[k] - minPlayCount) +
+    (playCounts[l] - minPlayCount);
+
+  // Reward picking players who waited longer today (and strongly protect index 0 from starving!)
+  const avgWaitBonus =
+    (waitMinsToday[i] + waitMinsToday[j] + waitMinsToday[k] + waitMinsToday[l]) * 6;
+  const frontAnchorCost = i === 0 ? 0 : 900 + i * 500 + waitMinsToday[0] * 45;
+  const queueCost = frontAnchorCost + j * 95 + k * 25 + l * 8 - avgWaitBonus;
+
+  let score: number;
+  switch (mode) {
+    case 'fair-play': {
+      // Strictly prioritize players with the fewest games played today & longest wait,
+      // while keeping teams balanced and avoiding duplicates.
+      score =
+        excessGames * 6000 +
+        queueCost * 1.4 +
+        diff * 4500 +
+        (d1 > 2.5 ? 1800 : 0) +
+        (d2 > 2.5 ? 1800 : 0) +
+        historyPenalty;
+      break;
+    }
+    case 'balanced': {
+      // Maximize team total balance (diff === 0 strongly favored), avoiding duplicates.
+      score =
+        diff * 14000 +
+        (d1 > 2.5 ? 1200 : 0) +
+        (d2 > 2.5 ? 1200 : 0) +
+        excessGames * 450 +
+        historyPenalty +
+        queueCost;
+      break;
+    }
+    case 'similar-skill': {
+      // Keep all 4 players in the same skill tier (spread <= 1), while protecting #1 from starving.
+      const spreadPenalty = spread <= 1 ? spread * 3500 : 12000 + (spread - 1) * 14000;
+      score =
+        spreadPenalty +
+        diff * 2500 +
+        excessGames * 400 +
+        historyPenalty +
+        queueCost * 0.85;
+      break;
+    }
+    case 'skill-gap': {
+      // Pair strong+weak vs strong+weak (balanced totals + high intra-team mentoring gap).
+      const mixBonus = Math.min(d1, 3) * 1600 + Math.min(d2, 3) * 1600;
+      const flatTeamPenalty = (d1 < 0.5 ? 2800 : 0) + (d2 < 0.5 ? 2800 : 0);
+      score =
+        diff * 11000 +
+        flatTeamPenalty -
+        mixBonus +
+        excessGames * 400 +
+        historyPenalty +
+        queueCost;
+      break;
+    }
+    case 'remix': {
+      // Maximize partner & opponent diversity today while keeping matches fun & balanced.
+      score =
+        historyPenalty +
+        diff * 6500 +
+        (d1 > 2 ? 2500 : 0) +
+        (d2 > 2 ? 2500 : 0) +
+        excessGames * 700 +
+        queueCost * 0.9;
+      break;
+    }
+    case 'smart':
+    default: {
+      // Best all-round mode: balanced teams, comfortable partner gap (<= 2),
+      // zero duplicates/back-to-back peers, fair today play-count rotation & queue order.
+      const partnerGapPenalty =
+        (d1 > 2 ? 4500 + (d1 - 2) * 2000 : d1 * 220) +
+        (d2 > 2 ? 4500 + (d2 - 2) * 2000 : d2 * 220);
+      score =
+        diff * 10000 +
+        partnerGapPenalty +
+        excessGames * 750 +
+        historyPenalty +
+        queueCost;
+      break;
+    }
+  }
+
+  return { score, diff, spread, blocked };
+}
+
 function extractRandomMatch<T extends Player>(
   queue: T[],
   index: HistoryIndex,
-  seed?: number
+  targetDate: Date,
+  options?: ExtractMatchOptions
 ): ExtractedMatch<T> | null {
   if (queue.length < 4) return null;
 
   const windowSize = Math.min(queue.length, 16);
   const seedVal =
-    seed ??
+    options?.seed ??
     hashString(
       queue
         .slice(0, windowSize)
@@ -402,28 +838,36 @@ function extractRandomMatch<T extends Player>(
         .join(',') + `|${index.matchCount}`
     );
   const rand = mulberry32(seedVal);
-  const shuffledIndices = fisherYatesShuffle(
-    Array.from({ length: windowSize }, (_, i) => i),
+
+  // Front-weighted anchor: pick index 0 (longest waiting) into candidate pool so #1 never starves,
+  // while freely shuffling the rest of the window for true random variety.
+  const restIndices = fisherYatesShuffle(
+    Array.from({ length: windowSize - 1 }, (_, idx) => idx + 1),
+    rand
+  );
+  const fullShuffled = fisherYatesShuffle(
+    Array.from({ length: windowSize }, (_, idx) => idx),
     rand
   );
 
-  // Try consecutive 4-player chunks from shuffled window first, then sliding windows
   const candidateSets: Array<[number, number, number, number]> = [];
-  for (let start = 0; start + 4 <= shuffledIndices.length; start += 4) {
-    candidateSets.push([
-      shuffledIndices[start],
-      shuffledIndices[start + 1],
-      shuffledIndices[start + 2],
-      shuffledIndices[start + 3],
-    ]);
+  const seenTupleKey = new Set<string>();
+  const pushTuple = (a: number, b: number, c: number, d: number) => {
+    const sorted = [a, b, c, d].sort((x, y) => x - y) as [number, number, number, number];
+    const key = `${sorted[0]}-${sorted[1]}-${sorted[2]}-${sorted[3]}`;
+    if (!seenTupleKey.has(key)) {
+      seenTupleKey.add(key);
+      candidateSets.push(sorted);
+    }
+  };
+
+  // First try random groups containing #0 (fairness anchor)
+  for (let s = 0; s + 3 <= restIndices.length && candidateSets.length < 24; s += 1) {
+    pushTuple(0, restIndices[s], restIndices[s + 1], restIndices[s + 2]);
   }
-  for (let start = 1; start + 4 <= Math.min(shuffledIndices.length, 12); start++) {
-    candidateSets.push([
-      shuffledIndices[start],
-      shuffledIndices[start + 1],
-      shuffledIndices[start + 2],
-      shuffledIndices[start + 3],
-    ]);
+  // Then try fully shuffled 4-player groups across the window
+  for (let s = 0; s + 4 <= fullShuffled.length && candidateSets.length < 60; s += 1) {
+    pushTuple(fullShuffled[s], fullShuffled[s + 1], fullShuffled[s + 2], fullShuffled[s + 3]);
   }
 
   let bestFallback: ExtractedMatch<T> | null = null;
@@ -441,34 +885,42 @@ function extractRandomMatch<T extends Player>(
     for (const [c1, c2] of shuffledCombos) {
       const t1: [T, T] = [p[c1[0]], p[c1[1]]];
       const t2: [T, T] = [p[c2[0]], p[c2[1]]];
+      const sig = buildMatchSignature([String(t1[0].id), String(t1[1].id)], [String(t2[0].id), String(t2[1].id)]);
+      const isExcluded = options?.excludeMatchKeys?.has(sig) ?? false;
+
       const diff = round1(
         Math.abs(Number(t1[0].skill) + Number(t1[1].skill) - (Number(t2[0].skill) + Number(t2[1].skill)))
       );
+      const minS = Math.min(Number(t1[0].skill), Number(t1[1].skill), Number(t2[0].skill), Number(t2[1].skill));
+      const maxS = Math.max(Number(t1[0].skill), Number(t1[1].skill), Number(t2[0].skill), Number(t2[1].skill));
+      const spread = round1(maxS - minS);
 
-      if (!isBlockedInIndex(t1[0].id, t1[1].id, t2[0].id, t2[1].id, index)) {
-        const sortedIdx = [...idxTuple].sort((a, b) => a - b) as [number, number, number, number];
+      if (!isExcluded && !isBlockedInIndex(String(t1[0].id), String(t1[1].id), String(t2[0].id), String(t2[1].id), index)) {
         return {
           players: [t1[0], t1[1], t2[0], t2[1]],
           teams: [t1, t2],
           diff,
-          indices: sortedIdx,
+          indices: idxTuple,
           isDuplicate: false,
           reasons: [],
+          qualityTag: deriveQualityTag('random', diff, spread, false),
         };
       }
 
-      const penalty = computePenaltyFromIndex(t1[0].id, t1[1].id, t2[0].id, t2[1].id, index);
+      const penalty =
+        computePenaltyFromIndex(String(t1[0].id), String(t1[1].id), String(t2[0].id), String(t2[1].id), index) +
+        (isExcluded ? 25000 : 0);
       if (penalty < bestFallbackPenalty) {
         bestFallbackPenalty = penalty;
-        const sortedIdx = [...idxTuple].sort((a, b) => a - b) as [number, number, number, number];
         const reasons = getDuplicateReasonsFromIndex(t1, t2, index);
         bestFallback = {
           players: [t1[0], t1[1], t2[0], t2[1]],
           teams: [t1, t2],
           diff,
-          indices: sortedIdx,
+          indices: idxTuple,
           isDuplicate: reasons.length > 0,
           reasons,
+          qualityTag: deriveQualityTag('random', diff, spread, reasons.length > 0),
         };
       }
     }
@@ -477,198 +929,17 @@ function extractRandomMatch<T extends Player>(
   return bestFallback;
 }
 
-function buildWindowTables<T extends Player>(
-  queue: T[],
-  windowSize: number,
-  index: HistoryIndex
-): {
-  skills: Float64Array;
-  teamBlocked: Uint8Array;
-  pairMeets: Uint16Array;
-} {
-  const skills = new Float64Array(windowSize);
-  const teamBlocked = new Uint8Array(windowSize * windowSize);
-  const pairMeets = new Uint16Array(windowSize * windowSize);
-
-  for (let a = 0; a < windowSize; a++) {
-    skills[a] = Number(queue[a].skill);
-  }
-
-  if (index.matchCount > 0) {
-    for (let a = 0; a < windowSize; a++) {
-      const idA = queue[a].id;
-      for (let b = a + 1; b < windowSize; b++) {
-        const pk = pairKey(idA, queue[b].id);
-        const ab = a * windowSize + b;
-        const ba = b * windowSize + a;
-        if (index.teamSet.has(pk)) {
-          teamBlocked[ab] = 1;
-          teamBlocked[ba] = 1;
-        }
-        const cnt = index.pairMeetCount.get(pk) ?? 0;
-        if (cnt > 0) {
-          pairMeets[ab] = cnt;
-          pairMeets[ba] = cnt;
-        }
-      }
-    }
-  }
-
-  return { skills, teamBlocked, pairMeets };
-}
-
-function hasFoursomeFast<T extends Player>(
-  queue: T[],
-  i: number,
-  j: number,
-  k: number,
-  l: number,
-  windowSize: number,
-  pairMeets: Uint16Array,
-  index: HistoryIndex
-): boolean {
-  if (index.foursomeSet.size === 0) return false;
-  // Necessary condition: all 6 pairs must have met at least once today
-  if (
-    pairMeets[i * windowSize + j] === 0 ||
-    pairMeets[i * windowSize + k] === 0 ||
-    pairMeets[i * windowSize + l] === 0 ||
-    pairMeets[j * windowSize + k] === 0 ||
-    pairMeets[j * windowSize + l] === 0 ||
-    pairMeets[k * windowSize + l] === 0
-  ) {
-    return false;
-  }
-  return index.foursomeSet.has(foursomeKey(queue[i].id, queue[j].id, queue[k].id, queue[l].id));
-}
-
-function extractSimilarSkillMatch<T extends Player>(
-  queue: T[],
-  index: HistoryIndex
-): ExtractedMatch<T> | null {
-  if (queue.length < 4) return null;
-
-  const windowSize = Math.min(queue.length, 20);
-  const maxI = Math.min(windowSize - 3, 8);
-  const { skills, teamBlocked, pairMeets } = buildWindowTables(queue, windowSize, index);
-
-  // Pass 1: spread <= 1 & not blocked
-  // Pass 2: spread <= 1 (relaxed history)
-  // Pass 3: any spread (minimize spread so queue never stalls)
-  for (const pass of [1, 2, 3] as const) {
-    let bestScore = Number.POSITIVE_INFINITY;
-    let bestTuple: [number, number, number, number] | null = null;
-    let bestSplitIdx = 0;
-    let bestDiff = 0;
-
-    for (let i = 0; i < maxI; i++) {
-      const si = skills[i];
-      for (let j = i + 1; j < windowSize - 2; j++) {
-        const sj = skills[j];
-        if (pass <= 2 && Math.abs(si - sj) > 1) continue;
-        const min2 = si < sj ? si : sj;
-        const max2 = si > sj ? si : sj;
-
-        for (let k = j + 1; k < windowSize - 1; k++) {
-          const sk = skills[k];
-          const min3 = min2 < sk ? min2 : sk;
-          const max3 = max2 > sk ? max2 : sk;
-          if (pass <= 2 && max3 - min3 > 1) continue;
-
-          for (let l = k + 1; l < windowSize; l++) {
-            const sl = skills[l];
-            const min4 = min3 < sl ? min3 : sl;
-            const max4 = max3 > sl ? max3 : sl;
-            const spread = round1(max4 - min4);
-            if (pass <= 2 && spread > 1) continue;
-
-            const fourRepeat = hasFoursomeFast(queue, i, j, k, l, windowSize, pairMeets, index);
-            if (pass === 1 && fourRepeat) continue;
-
-            const pairSum =
-              pairMeets[i * windowSize + j] +
-              pairMeets[i * windowSize + k] +
-              pairMeets[i * windowSize + l] +
-              pairMeets[j * windowSize + k] +
-              pairMeets[j * windowSize + l] +
-              pairMeets[k * windowSize + l];
-            const basePenalty = (fourRepeat ? 5000 : 0) + pairSum * 150;
-            const queueCost = i * 400 + j * 60 + k * 15 + l * 4;
-            const idxArr = [i, j, k, l];
-
-            for (let sIdx = 0; sIdx < 3; sIdx++) {
-              const [c1, c2] = COMBOS[sIdx];
-              const a = idxArr[c1[0]];
-              const b = idxArr[c1[1]];
-              const c = idxArr[c2[0]];
-              const d = idxArr[c2[1]];
-
-              const t1Dup = teamBlocked[a * windowSize + b] === 1;
-              const t2Dup = teamBlocked[c * windowSize + d] === 1;
-              if (pass === 1 && (t1Dup || t2Dup)) continue;
-
-              const diff = round1(Math.abs(skills[a] + skills[b] - (skills[c] + skills[d])));
-              const penalty = basePenalty + (t1Dup ? 15000 : 0) + (t2Dup ? 15000 : 0);
-
-              if (pass === 1 && i === 0 && spread <= 1 && diff <= 0.5 && penalty === 0) {
-                const t1: [T, T] = [queue[a], queue[b]];
-                const t2: [T, T] = [queue[c], queue[d]];
-                return {
-                  players: [t1[0], t1[1], t2[0], t2[1]],
-                  teams: [t1, t2],
-                  diff,
-                  indices: [i, j, k, l],
-                  isDuplicate: false,
-                  reasons: [],
-                };
-              }
-
-              const score =
-                (pass === 3 ? spread * 15000 : spread * 4000) +
-                diff * 2000 +
-                penalty +
-                queueCost;
-
-              if (score < bestScore) {
-                bestScore = score;
-                bestTuple = [i, j, k, l];
-                bestSplitIdx = sIdx;
-                bestDiff = diff;
-              }
-            }
-          }
-        }
-      }
-    }
-
-    if (bestTuple) {
-      const [c1, c2] = COMBOS[bestSplitIdx];
-      const t1: [T, T] = [queue[bestTuple[c1[0]]], queue[bestTuple[c1[1]]]];
-      const t2: [T, T] = [queue[bestTuple[c2[0]]], queue[bestTuple[c2[1]]]];
-      const reasons = getDuplicateReasonsFromIndex(t1, t2, index);
-      return {
-        players: [t1[0], t1[1], t2[0], t2[1]],
-        teams: [t1, t2],
-        diff: bestDiff,
-        indices: bestTuple,
-        isDuplicate: reasons.length > 0,
-        reasons,
-      };
-    }
-  }
-
-  return null;
-}
-
 /**
  * Extracts the single best 4-player match from the waiting queue according to `mode`.
- * Operates strictly on precomputed O(1) lookup tables within a bounded candidate window (<= 16-20 players).
+ * Operates strictly on precomputed O(1) lookup tables within a bounded candidate window (<= 18 players),
+ * using ONLY today's match history and today's play counts.
  */
 export function extractBestMatch<T extends Player>(
   queue: T[],
   history: MatchHistory[] | HistoryIndex = [],
   targetDate: Date = new Date(),
-  mode: MatchMode = 'smart'
+  mode: MatchMode = 'smart',
+  options?: ExtractMatchOptions
 ): ExtractedMatch<T> | null {
   if (!queue || queue.length < 4) return null;
 
@@ -678,44 +949,57 @@ export function extractBestMatch<T extends Player>(
   const index = Array.isArray(history) ? buildHistoryIndex(history, targetDate) : history;
 
   if (normalizedMode === 'random') {
-    return extractRandomMatch(queue, index);
+    return extractRandomMatch(queue, index, targetDate, options);
   }
 
-  if (normalizedMode === 'similar-skill') {
-    return extractSimilarSkillMatch(queue, index);
-  }
+  const windowSize = Math.min(
+    queue.length,
+    normalizedMode === 'similar-skill' || normalizedMode === 'fair-play' ? 20 : 16
+  );
+  const maxI = Math.min(
+    windowSize - 3,
+    normalizedMode === 'similar-skill' || normalizedMode === 'fair-play' ? 8 : 5
+  );
+  const tables = buildWindowTables(queue, windowSize, index, targetDate);
 
-  // Modes: smart, balanced, skill-gap
-  const windowSize = Math.min(queue.length, 16);
-  const maxI = Math.min(windowSize - 3, 5);
-  const { skills, teamBlocked, pairMeets } = buildWindowTables(queue, windowSize, index);
-
+  // Pass 1 (strict): strictly avoid today's duplicate teammates/foursomes & excluded signatures
+  // Pass 2 (relaxed): fallback minimizing total penalty so the queue NEVER stalls
   for (const strict of [true, false]) {
     let bestScore = Number.POSITIVE_INFINITY;
     let bestTuple: [number, number, number, number] | null = null;
     let bestSplitIdx = 0;
     let bestDiff = 0;
+    let bestSpread = 0;
 
     for (let i = 0; i < maxI; i++) {
-      const jMax = Math.min(windowSize - 2, i + 6);
+      const jMax =
+        normalizedMode === 'similar-skill' || normalizedMode === 'fair-play'
+          ? windowSize - 2
+          : Math.min(windowSize - 2, i + 7);
       for (let j = i + 1; j < jMax; j++) {
-        const kMax = Math.min(windowSize - 1, j + 6);
+        const kMax =
+          normalizedMode === 'similar-skill' || normalizedMode === 'fair-play'
+            ? windowSize - 1
+            : Math.min(windowSize - 1, j + 7);
         for (let k = j + 1; k < kMax; k++) {
-          const lMax = Math.min(windowSize, k + 6);
+          const lMax =
+            normalizedMode === 'similar-skill' || normalizedMode === 'fair-play'
+              ? windowSize
+              : Math.min(windowSize, k + 7);
           for (let l = k + 1; l < lMax; l++) {
-            const fourRepeat = hasFoursomeFast(queue, i, j, k, l, windowSize, pairMeets, index);
+            const fourRepeat = hasFoursomeFast(
+              queue,
+              i,
+              j,
+              k,
+              l,
+              windowSize,
+              tables.pairMeets,
+              index
+            );
             if (strict && fourRepeat) continue;
 
-            const pairSum =
-              pairMeets[i * windowSize + j] +
-              pairMeets[i * windowSize + k] +
-              pairMeets[i * windowSize + l] +
-              pairMeets[j * windowSize + k] +
-              pairMeets[j * windowSize + l] +
-              pairMeets[k * windowSize + l];
-            const basePenalty = (fourRepeat ? 5000 : 0) + pairSum * 150;
-            const queueCost = i * 600 + j * 80 + k * 20 + l * 5;
-            const idxArr = [i, j, k, l];
+            const idxArr: [number, number, number, number] = [i, j, k, l];
 
             for (let sIdx = 0; sIdx < 3; sIdx++) {
               const [c1, c2] = COMBOS[sIdx];
@@ -724,83 +1008,42 @@ export function extractBestMatch<T extends Player>(
               const c = idxArr[c2[0]];
               const d = idxArr[c2[1]];
 
-              const t1Dup = teamBlocked[a * windowSize + b] === 1;
-              const t2Dup = teamBlocked[c * windowSize + d] === 1;
-              if (strict && (t1Dup || t2Dup)) continue;
+              const evalRes = scoreCandidateSplit(
+                normalizedMode,
+                queue,
+                a,
+                b,
+                c,
+                d,
+                idxArr,
+                windowSize,
+                tables,
+                index,
+                fourRepeat,
+                !strict
+              );
 
-              const s1a = skills[a];
-              const s1b = skills[b];
-              const s2a = skills[c];
-              const s2b = skills[d];
+              if (strict && evalRes.blocked) continue;
 
-              const d1 = Math.abs(s1a - s1b);
-              const d2 = Math.abs(s2a - s2b);
-              const matchDiff = round1(Math.abs(s1a + s1b - (s2a + s2b)));
-              const penalty = basePenalty + (t1Dup ? 15000 : 0) + (t2Dup ? 15000 : 0);
+              const sig =
+                options?.excludeMatchKeys && options.excludeMatchKeys.size > 0
+                  ? buildMatchSignature(
+                      [String(queue[a].id), String(queue[b].id)],
+                      [String(queue[c].id), String(queue[d].id)]
+                    )
+                  : '';
 
-              let score: number;
-              if (normalizedMode === 'smart') {
-                if (strict && i === 0 && d1 <= 2 && d2 <= 2 && matchDiff <= 1 && penalty === 0) {
-                  const t1: [T, T] = [queue[a], queue[b]];
-                  const t2: [T, T] = [queue[c], queue[d]];
-                  return {
-                    players: [t1[0], t1[1], t2[0], t2[1]],
-                    teams: [t1, t2],
-                    diff: matchDiff,
-                    indices: [i, j, k, l],
-                    isDuplicate: false,
-                    reasons: [],
-                  };
-                }
-                score =
-                  matchDiff * 10000 +
-                  (d1 > 2 ? 4000 : 0) +
-                  (d2 > 2 ? 4000 : 0) +
-                  penalty +
-                  queueCost;
-              } else if (normalizedMode === 'balanced') {
-                if (strict && i === 0 && matchDiff === 0 && penalty === 0) {
-                  const t1: [T, T] = [queue[a], queue[b]];
-                  const t2: [T, T] = [queue[c], queue[d]];
-                  return {
-                    players: [t1[0], t1[1], t2[0], t2[1]],
-                    teams: [t1, t2],
-                    diff: matchDiff,
-                    indices: [i, j, k, l],
-                    isDuplicate: false,
-                    reasons: [],
-                  };
-                }
-                score = matchDiff * 12000 + penalty + queueCost;
-              } else {
-                // skill-gap: pair strong+weak vs strong+weak (balanced totals, maximized intra-team mix)
-                if (strict && i === 0 && matchDiff <= 0.5 && d1 >= 1.5 && d2 >= 1.5 && penalty === 0) {
-                  const t1: [T, T] = [queue[a], queue[b]];
-                  const t2: [T, T] = [queue[c], queue[d]];
-                  return {
-                    players: [t1[0], t1[1], t2[0], t2[1]],
-                    teams: [t1, t2],
-                    diff: matchDiff,
-                    indices: [i, j, k, l],
-                    isDuplicate: false,
-                    reasons: [],
-                  };
-                }
-                const mixBonus = Math.min(d1, 3) * 1500 + Math.min(d2, 3) * 1500;
-                const flatTeamPenalty = (d1 < 0.5 ? 2500 : 0) + (d2 < 0.5 ? 2500 : 0);
-                score =
-                  matchDiff * 10000 +
-                  flatTeamPenalty -
-                  mixBonus +
-                  penalty +
-                  queueCost;
-              }
+              if (strict && sig && options?.excludeMatchKeys?.has(sig)) continue;
 
-              if (score < bestScore) {
-                bestScore = score;
-                bestTuple = [i, j, k, l];
+              const finalScore =
+                evalRes.score + (sig && options?.excludeMatchKeys?.has(sig) ? 35000 : 0);
+
+              if (finalScore < bestScore) {
+                bestScore = finalScore;
+                bestTuple = idxArr;
                 bestSplitIdx = sIdx;
-                bestDiff = matchDiff;
+                bestDiff = evalRes.diff;
+                bestSpread = evalRes.spread;
               }
             }
           }
@@ -820,11 +1063,157 @@ export function extractBestMatch<T extends Player>(
         indices: bestTuple,
         isDuplicate: reasons.length > 0,
         reasons,
+        qualityTag: deriveQualityTag(normalizedMode, bestDiff, bestSpread, reasons.length > 0),
       };
     }
   }
 
   return null;
+}
+
+/**
+ * Jointly optimizes the final 8-player pool into 2 matches (35 partitions x 9 split pairs = 315 checks)
+ * so greedy extraction never leaves an orphaned duplicate or lopsided final match.
+ */
+function optimizeFinalTwoMatches<T extends Player>(
+  eightPlayers: T[],
+  index: HistoryIndex,
+  targetDate: Date,
+  mode: MatchMode
+): [ExtractedMatch<T>, ExtractedMatch<T>] | null {
+  if (eightPlayers.length !== 8 || mode === 'random' || mode === 'manual') return null;
+
+  const tables = buildWindowTables(eightPlayers, 8, index, targetDate);
+
+  let bestCombinedScore = Number.POSITIVE_INFINITY;
+  let bestPair: {
+    g1: [number, number, number, number];
+    s1: number;
+    d1: number;
+    sp1: number;
+    g2: [number, number, number, number];
+    s2: number;
+    d2: number;
+    sp2: number;
+  } | null = null;
+
+  // Fix index 0 in group 1 so there are exactly C(7,3) = 35 unique partitions
+  for (let b = 1; b < 6; b++) {
+    for (let c = b + 1; c < 7; c++) {
+      for (let d = c + 1; d < 8; d++) {
+        const g1: [number, number, number, number] = [0, b, c, d];
+        const g2Arr: number[] = [];
+        for (let x = 1; x < 8; x++) {
+          if (x !== b && x !== c && x !== d) g2Arr.push(x);
+        }
+        const g2: [number, number, number, number] = [g2Arr[0], g2Arr[1], g2Arr[2], g2Arr[3]];
+
+        const f1 = hasFoursomeFast(eightPlayers, g1[0], g1[1], g1[2], g1[3], 8, tables.pairMeets, index);
+        const f2 = hasFoursomeFast(eightPlayers, g2[0], g2[1], g2[2], g2[3], 8, tables.pairMeets, index);
+
+        // Find best split for g1
+        let bestS1 = 0;
+        let bestScore1 = Number.POSITIVE_INFINITY;
+        let bestDiff1 = 0;
+        let bestSpread1 = 0;
+        for (let sIdx = 0; sIdx < 3; sIdx++) {
+          const [c1, c2] = COMBOS[sIdx];
+          const res = scoreCandidateSplit(
+            mode,
+            eightPlayers,
+            g1[c1[0]],
+            g1[c1[1]],
+            g1[c2[0]],
+            g1[c2[1]],
+            g1,
+            8,
+            tables,
+            index,
+            f1,
+            true
+          );
+          if (res.score < bestScore1) {
+            bestScore1 = res.score;
+            bestS1 = sIdx;
+            bestDiff1 = res.diff;
+            bestSpread1 = res.spread;
+          }
+        }
+
+        // Find best split for g2
+        let bestS2 = 0;
+        let bestScore2 = Number.POSITIVE_INFINITY;
+        let bestDiff2 = 0;
+        let bestSpread2 = 0;
+        for (let sIdx = 0; sIdx < 3; sIdx++) {
+          const [c1, c2] = COMBOS[sIdx];
+          const res = scoreCandidateSplit(
+            mode,
+            eightPlayers,
+            g2[c1[0]],
+            g2[c1[1]],
+            g2[c2[0]],
+            g2[c2[1]],
+            g2,
+            8,
+            tables,
+            index,
+            f2,
+            true
+          );
+          if (res.score < bestScore2) {
+            bestScore2 = res.score;
+            bestS2 = sIdx;
+            bestDiff2 = res.diff;
+            bestSpread2 = res.spread;
+          }
+        }
+
+        const totalScore = bestScore1 + bestScore2;
+        if (totalScore < bestCombinedScore) {
+          bestCombinedScore = totalScore;
+          bestPair = {
+            g1,
+            s1: bestS1,
+            d1: bestDiff1,
+            sp1: bestSpread1,
+            g2,
+            s2: bestS2,
+            d2: bestDiff2,
+            sp2: bestSpread2,
+          };
+        }
+      }
+    }
+  }
+
+  if (!bestPair) return null;
+
+  const makeMatch = (
+    g: [number, number, number, number],
+    sIdx: number,
+    diff: number,
+    spread: number
+  ): ExtractedMatch<T> => {
+    const [c1, c2] = COMBOS[sIdx];
+    const t1: [T, T] = [eightPlayers[g[c1[0]]], eightPlayers[g[c1[1]]]];
+    const t2: [T, T] = [eightPlayers[g[c2[0]]], eightPlayers[g[c2[1]]]];
+    const reasons = getDuplicateReasonsFromIndex(t1, t2, index);
+    return {
+      players: [t1[0], t1[1], t2[0], t2[1]],
+      teams: [t1, t2],
+      diff,
+      indices: g,
+      isDuplicate: reasons.length > 0,
+      reasons,
+      qualityTag: deriveQualityTag(mode, diff, spread, reasons.length > 0),
+    };
+  };
+
+  return [
+    makeMatch(bestPair.g1, bestPair.s1, bestPair.d1, bestPair.sp1),
+    makeMatch(bestPair.g2, bestPair.s2, bestPair.d2, bestPair.sp2),
+  ];
 }
 
 export function predictNextMatches<T extends Player>(
@@ -844,14 +1233,37 @@ export function predictNextMatches<T extends Player>(
   const predicted: Array<ExtractedMatch<T>> = [];
 
   while (workingQueue.length >= 4 && predicted.length < maxMatches) {
+    // Joint 2-match optimization when exactly 8 players remain
+    if (
+      workingQueue.length === 8 &&
+      predicted.length + 2 <= maxMatches &&
+      normalizedMode !== 'random'
+    ) {
+      const joint = optimizeFinalTwoMatches(workingQueue, workingIndex, targetDate, normalizedMode);
+      if (joint) {
+        predicted.push(joint[0], joint[1]);
+        addMatchToHistoryIndex(
+          workingIndex,
+          [String(joint[0].teams[0][0].id), String(joint[0].teams[0][1].id)],
+          [String(joint[0].teams[1][0].id), String(joint[0].teams[1][1].id)]
+        );
+        addMatchToHistoryIndex(
+          workingIndex,
+          [String(joint[1].teams[0][0].id), String(joint[1].teams[0][1].id)],
+          [String(joint[1].teams[1][0].id), String(joint[1].teams[1][1].id)]
+        );
+        break;
+      }
+    }
+
     const match = extractBestMatch(workingQueue, workingIndex, targetDate, normalizedMode);
     if (!match) break;
 
     predicted.push(match);
     addMatchToHistoryIndex(
       workingIndex,
-      [match.teams[0][0].id, match.teams[0][1].id],
-      [match.teams[1][0].id, match.teams[1][1].id]
+      [String(match.teams[0][0].id), String(match.teams[0][1].id)],
+      [String(match.teams[1][0].id), String(match.teams[1][1].id)]
     );
 
     const removeSet = new Set(match.indices);
@@ -912,6 +1324,7 @@ export function resolveManualPreviews(
       diff,
       isDuplicate: reasons.length > 0,
       reasons,
+      qualityTag: reasons.length > 0 ? 'ซ้ำวันนี้' : 'จัดมือ',
     });
 
     addMatchToHistoryIndex(index, [p1.id, p2.id], [p3.id, p4.id]);
@@ -923,7 +1336,7 @@ export function resolveManualPreviews(
 /**
  * Single Source of Truth preview generator used by both /api/state and lib/autoMatch.ts.
  * Includes resolved manual previews first, followed by mode-generated matches for remaining active players.
- * In `manual` mode, auto-generation returns [] (only pinned manual previews remain).
+ * Counts strictly TODAY's history & TODAY's play counts only.
  */
 export function generatePreviewQueue(
   waiting: WaitingPlayer[],
@@ -976,10 +1389,7 @@ export function generatePreviewQueue(
   const workingQueue = [...remainingPool];
   const maxAutoMatches = 25;
 
-  while (workingQueue.length >= 4 && previews.length < manualResolved.length + maxAutoMatches) {
-    const match = extractBestMatch(workingQueue, workingIndex, targetDate, normalizedMode);
-    if (!match) break;
-
+  const pushExtracted = (match: ExtractedMatch<WaitingPlayer>) => {
     const matchNumber = previews.length + 1;
     const t1: [WaitingPlayer, WaitingPlayer] = [
       toWaitingPlayer(match.teams[0][0]),
@@ -999,9 +1409,31 @@ export function generatePreviewQueue(
       diff: match.diff,
       isDuplicate: match.isDuplicate,
       reasons: match.reasons,
+      qualityTag: match.qualityTag,
     });
 
     addMatchToHistoryIndex(workingIndex, [t1[0].id, t1[1].id], [t2[0].id, t2[1].id]);
+  };
+
+  while (workingQueue.length >= 4 && previews.length < manualResolved.length + maxAutoMatches) {
+    // Joint 2-match optimization when exactly 8 players remain
+    if (
+      workingQueue.length === 8 &&
+      previews.length + 2 <= manualResolved.length + maxAutoMatches &&
+      normalizedMode !== 'random'
+    ) {
+      const joint = optimizeFinalTwoMatches(workingQueue, workingIndex, targetDate, normalizedMode);
+      if (joint) {
+        pushExtracted(joint[0]);
+        pushExtracted(joint[1]);
+        break;
+      }
+    }
+
+    const match = extractBestMatch(workingQueue, workingIndex, targetDate, normalizedMode);
+    if (!match) break;
+
+    pushExtracted(match);
 
     const removeSet = new Set(match.indices);
     for (let idx = workingQueue.length - 1; idx >= 0; idx--) {

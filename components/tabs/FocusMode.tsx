@@ -37,9 +37,11 @@ const Toast = Swal.mixin({
 const MODE_LABELS: Record<string, string> = {
   smart: 'Smart',
   balanced: 'Balanced',
-  random: 'Random',
-  'skill-gap': 'Skill Gap',
+  'fair-play': 'Fair Play',
   'similar-skill': 'Similar',
+  'skill-gap': 'Skill Gap',
+  remix: 'Remix',
+  random: 'Random',
   manual: 'Manual',
 };
 
@@ -90,9 +92,9 @@ export default function FocusMode(props: any) {
 
   const playerMoods: Record<string, { emoji: string; label?: string }> = state?.playerMoods || {};
 
-  // Elapsed-minute refresh only every 20s (much lighter than 1s board re-renders)
+  // Elapsed-minute refresh every 10s so scheduled start time flips smoothly
   useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 20000);
+    const timer = setInterval(() => setNowMs(Date.now()), 10000);
     return () => clearInterval(timer);
   }, []);
 
@@ -366,16 +368,21 @@ export default function FocusMode(props: any) {
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
               {(state?.courtNames || []).map((cn: string) => {
                 const m = (state?.playing || []).find((p: any) => p.court === cn);
-                const elapsedMs = m ? Math.max(0, nowMs - new Date(m.startTime).getTime()) : 0;
-                const min = m ? Math.max(0, Math.ceil(elapsedMs / 60000)) : 0;
-                const started = m ? elapsedMs / 60000 > 1 : false;
+                const startMs = m ? new Date(m.startTime).getTime() : 0;
+                const isWaitingForStart = Boolean(m && Number.isFinite(startMs) && startMs > nowMs);
+                const waitToStartMin = isWaitingForStart
+                  ? Math.max(1, Math.ceil((startMs - nowMs) / 60000))
+                  : 0;
+                const elapsedMs = m && !isWaitingForStart ? Math.max(0, nowMs - startMs) : 0;
+                const min = m && !isWaitingForStart ? Math.max(1, Math.ceil(elapsedMs / 60000)) : 0;
+                const started = m && !isWaitingForStart ? elapsedMs / 60000 > 1 : false;
 
                 const isClearing = localClearing.includes(cn);
                 const isIncoming = (loadingCourts || []).includes(cn);
                 const isLoadingState = isClearing || isIncoming;
 
-                const progressPercent = Math.min((min / avgMatchDuration) * 100, 100);
-                const isOvertime = min >= avgMatchDuration;
+                const progressPercent = isWaitingForStart ? 0 : Math.min((min / avgMatchDuration) * 100, 100);
+                const isOvertime = !isWaitingForStart && min >= avgMatchDuration;
 
                 return (
                   <div
@@ -393,7 +400,13 @@ export default function FocusMode(props: any) {
                         }`}
                       >
                         {m && !isLoadingState ? (
-                          <span className="w-2.5 h-2.5 rounded-full bg-blue-600 dark:bg-sky-400 animate-pulse" />
+                          <span
+                            className={`w-2.5 h-2.5 rounded-full ${
+                              isWaitingForStart
+                                ? 'bg-amber-500'
+                                : 'bg-blue-600 dark:bg-sky-400 animate-pulse'
+                            }`}
+                          />
                         ) : (
                           <MapPin className="w-4 h-4 text-blue-500/80" />
                         )}
@@ -401,15 +414,21 @@ export default function FocusMode(props: any) {
                       </span>
 
                       {m && !isLoadingState && (
-                        <div
-                          className={`inline-flex items-center gap-1.5 font-extrabold text-xs px-2.5 py-1 rounded-full tabular-nums ${
-                            isOvertime
-                              ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300 animate-pulse'
-                              : 'bg-blue-50 text-blue-800 dark:bg-white/[0.08] dark:text-slate-200'
-                          }`}
-                        >
-                          <Clock className="w-3.5 h-3.5" /> {min} นาที
-                        </div>
+                        isWaitingForStart ? (
+                          <div className="inline-flex items-center gap-1.5 font-extrabold text-[11px] px-2.5 py-1 rounded-full tabular-nums bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                            <Clock className="w-3.5 h-3.5" /> รอเริ่ม {state?.playStartTime || '20:00'} (อีก {waitToStartMin} น.)
+                          </div>
+                        ) : (
+                          <div
+                            className={`inline-flex items-center gap-1.5 font-extrabold text-xs px-2.5 py-1 rounded-full tabular-nums ${
+                              isOvertime
+                                ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300 animate-pulse'
+                                : 'bg-blue-50 text-blue-800 dark:bg-white/[0.08] dark:text-slate-200'
+                            }`}
+                          >
+                            <Clock className="w-3.5 h-3.5" /> {min} นาที
+                          </div>
+                        )
                       )}
 
                       {m && !isLoadingState && (
@@ -467,7 +486,11 @@ export default function FocusMode(props: any) {
                                   disabled={loadingId === `start-${cn}`}
                                   className="flex-[0.45] py-2 bg-white hover:bg-blue-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-blue-200/80 dark:border-slate-700 text-xs font-bold rounded-xl transition active:scale-95"
                                 >
-                                  {loadingId === `start-${cn}` ? 'รอ...' : 'เริ่มจับเวลา'}
+                                  {loadingId === `start-${cn}`
+                                    ? 'รอ...'
+                                    : isWaitingForStart
+                                      ? 'เริ่มตีก่อนเวลา'
+                                      : 'เริ่มจับเวลา'}
                                 </button>
                               )}
                               <button
@@ -521,15 +544,22 @@ export default function FocusMode(props: any) {
                     <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
                       Q #{idx + 1}
                     </span>
-                    <span
-                      className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                        m.isManual
-                          ? 'bg-blue-100 text-blue-800 dark:bg-blue-500/20 dark:text-blue-200'
-                          : 'bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-200'
-                      }`}
-                    >
-                      {m.isManual ? 'ล็อกคิวแล้ว' : 'คิวอัตโนมัติ'}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {m.qualityTag && !m.isDuplicate && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-600/10 text-blue-700 dark:bg-blue-500/20 dark:text-sky-300">
+                          {m.qualityTag}
+                        </span>
+                      )}
+                      <span
+                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                          m.isManual
+                            ? 'bg-blue-100 text-blue-800 dark:bg-blue-500/20 dark:text-blue-200'
+                            : 'bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-200'
+                        }`}
+                      >
+                        {m.isManual ? 'ล็อกคิวแล้ว' : 'คิวอัตโนมัติ'}
+                      </span>
+                    </div>
                   </div>
 
                   {m.isDuplicate && (

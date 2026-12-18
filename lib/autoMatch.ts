@@ -2,12 +2,14 @@ import { requireSupabaseAdmin } from '@/lib/supabaseClient';
 import { startMatchSafely } from '@/lib/matchStart';
 import {
   buildTodayHistoryFromLogs,
+  buildTodayPlayCountMap,
   invalidateStateCache,
+  isTimestampInSessionDay,
   mapWaitingRow,
   resolveNextWarmupPlayers,
   type MatchLogMini,
 } from '@/lib/stateCache';
-import { getBangkokDayRange, isWithinPlayWindow } from '@/lib/time';
+import { getBangkokDayRange, getSessionWindowBounds, isWithinPlayWindow } from '@/lib/time';
 import {
   normalizeMatchMode,
   type ManualPreviewRow,
@@ -39,7 +41,7 @@ export async function runServerAutoMatch(options?: {
 }): Promise<AutoMatchRunResult> {
   const s = requireSupabaseAdmin();
   const force = Boolean(options?.force);
-  const { startIso: todayStartIso } = getBangkokDayRange();
+  const { startIso: todayStartIso, endIso: todayEndIso } = getBangkokDayRange();
 
   const [configRes, courtsRes, queueRes, manualRes, logsRes] = await Promise.all([
     s.from('system_config').select('key, value'),
@@ -58,8 +60,9 @@ export async function runServerAutoMatch(options?: {
       .from('match_logs')
       .select('id, action, court, player_id, match_group, duration, ts')
       .gte('ts', todayStartIso)
+      .lte('ts', todayEndIso)
       .order('ts', { ascending: false })
-      .limit(600),
+      .limit(1000),
   ]);
 
   if (configRes.error) throw configRes.error;
@@ -86,9 +89,13 @@ export async function runServerAutoMatch(options?: {
   }
 
   const enforcePlayTime = configMap.get('EnforcePlayTime') === 'true';
+  const autoSessionSchedule = configMap.get('AutoSessionSchedule') !== 'false';
   const playStartTime = configMap.get('PlayStartTime') || '20:00';
   const playEndTime = configMap.get('PlayEndTime') || '22:30';
-  if (!force && enforcePlayTime && !isWithinPlayWindow(playStartTime, playEndTime)) {
+  const now = new Date();
+  const bounds = getSessionWindowBounds(playStartTime, playEndTime, now);
+
+  if (!force && enforcePlayTime && !isWithinPlayWindow(playStartTime, playEndTime, now)) {
     return {
       ok: true,
       matchesStarted: 0,
@@ -96,6 +103,17 @@ export async function runServerAutoMatch(options?: {
       lastNextWaiting: [],
       reason: 'outside_play_time',
       reasonMessage: `อยู่นอกเวลาเปิดก๊วน (${playStartTime} - ${playEndTime} น.)`,
+    };
+  }
+
+  if (!force && autoSessionSchedule && bounds.valid && bounds.isAfterEnd) {
+    return {
+      ok: true,
+      matchesStarted: 0,
+      startedMatches: [],
+      lastNextWaiting: [],
+      reason: 'session_ended',
+      reasonMessage: `หมดเวลาตีแล้ว (${playEndTime} น.) ระบบไม่จัดคิวอัตโนมัติเพิ่ม`,
     };
   }
 
@@ -136,14 +154,29 @@ export async function runServerAutoMatch(options?: {
     ? normalizeMatchMode(options.mode)
     : normalizeMatchMode(configMap.get('MatchMode'));
 
-  let remainingWaiting: WaitingPlayer[] = (queueRes.data || [])
-    .map((r) => mapWaitingRow(r as Record<string, unknown>))
-    .filter((p) => !activePlayerIds.has(p.id));
+  const todayLogs = (logsRes.data || []) as MatchLogMini[];
+  const todayPlayCounts = buildTodayPlayCountMap(todayLogs);
+  const sessionDayStartIso = bounds.valid
+    ? getBangkokDayRange(bounds.sessionDate).startIso
+    : todayStartIso;
+  const sessionDayStartMs = new Date(sessionDayStartIso).getTime();
 
-  let remainingManualRows: ManualPreviewRow[] = (manualRes.data || []) as ManualPreviewRow[];
-  const workingHistory: MatchHistory[] = buildTodayHistoryFromLogs(
-    (logsRes.data || []) as MatchLogMini[]
+  let remainingWaiting: WaitingPlayer[] = (queueRes.data || [])
+    .map((r) => {
+      const rec = r as Record<string, unknown>;
+      const pid = String(rec.id ?? '');
+      return mapWaitingRow(rec, todayPlayCounts.get(pid) ?? 0);
+    })
+    .filter(
+      (p) =>
+        !activePlayerIds.has(p.id) &&
+        isTimestampInSessionDay(p.ts || p.timestamp, sessionDayStartMs)
+    );
+
+  let remainingManualRows: ManualPreviewRow[] = ((manualRes.data || []) as ManualPreviewRow[]).filter(
+    (r) => !r.created_at || isTimestampInSessionDay(r.created_at, sessionDayStartMs)
   );
+  const workingHistory: MatchHistory[] = buildTodayHistoryFromLogs(todayLogs);
 
   const startedMatches: AutoMatchStartedItem[] = [];
   let lastNextWaiting: MatchPlayerSummary[] = [];

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { isAdminRequest } from '@/lib/adminAuth';
+import { classifyPlayerMatch, type NameMatchType } from '@/lib/nameMatch';
 import { requireSupabaseAdmin } from '@/lib/supabaseClient';
 import { formatBangkokMinuteKey, getBangkokDayRange, isValidDateStr } from '@/lib/time';
 
@@ -251,64 +252,172 @@ export async function GET(req: Request) {
 
     const cleanQuery = sanitizeQueryInput(rawQuery);
     if (!cleanQuery) {
-      return NextResponse.json({ found: false });
+      return NextResponse.json({ found: false, list: [], data: [] });
     }
 
-    // Two parameterized queries instead of interpolating into .or(...) prevents PostgREST filter injection
+    const smartMode = searchParams.get('smart') === '1';
     const escapedLike = escapeLikePattern(cleanQuery);
-    const [exactRes, nameRes] = await Promise.all([
-      s
-        .from('player_registry')
-        .select('id, name, latest_skill, last_seen, total_visits, type')
-        .eq('id', cleanQuery)
-        .limit(5),
-      s
-        .from('player_registry')
-        .select('id, name, latest_skill, last_seen, total_visits, type')
-        .ilike('name', `%${escapedLike}%`)
-        .order('last_seen', { ascending: false })
-        .limit(15),
-    ]);
+
+    // Query exact ID, substring name match, active presence, and (when smart=1) recent registry for fuzzy matching
+    const [exactRes, nameRes, activeCourtsRes, waitingRes, pendingRes, recentRegRes] =
+      await Promise.all([
+        s
+          .from('player_registry')
+          .select('id, name, latest_skill, last_seen, total_visits, type')
+          .eq('id', cleanQuery)
+          .limit(5),
+        s
+          .from('player_registry')
+          .select('id, name, latest_skill, last_seen, total_visits, type')
+          .ilike('name', `%${escapedLike}%`)
+          .order('last_seen', { ascending: false })
+          .limit(20),
+        s
+          .from('active_courts')
+          .select('court, p1_id, p2_id, p3_id, p4_id'),
+        s.from('player_queue').select('id, name, skill'),
+        s.from('pending_queue').select('id, name, skill'),
+        smartMode
+          ? s
+              .from('player_registry')
+              .select('id, name, latest_skill, last_seen, total_visits, type')
+              .order('last_seen', { ascending: false })
+              .limit(450)
+          : Promise.resolve({ data: [] as RegistryRow[], error: null }),
+      ]);
 
     if (exactRes.error) throw exactRes.error;
     if (nameRes.error) throw nameRes.error;
+    if (activeCourtsRes.error) throw activeCourtsRes.error;
+    if (waitingRes.error) throw waitingRes.error;
+    if (pendingRes.error) throw pendingRes.error;
+    if (recentRegRes.error) throw recentRegRes.error;
 
-    const seenIds = new Set<string>();
-    const combinedMatches: RegistryRow[] = [];
-    for (const row of [...(exactRes.data || []), ...(nameRes.data || [])] as RegistryRow[]) {
-      const rid = String(row.id ?? '').trim();
-      if (!rid || seenIds.has(rid)) continue;
-      seenIds.add(rid);
-      combinedMatches.push(row);
+    // Map live status for every active player today
+    const activeStatusById = new Map<string, { status: 'playing' | 'waiting' | 'pending'; court?: string }>();
+    for (const c of activeCourtsRes.data || []) {
+      for (const pid of [c.p1_id, c.p2_id, c.p3_id, c.p4_id]) {
+        if (pid) {
+          activeStatusById.set(String(pid).trim(), {
+            status: 'playing',
+            court: String(c.court || ''),
+          });
+        }
+      }
+    }
+    for (const w of waitingRes.data || []) {
+      const pid = String(w.id || '').trim();
+      if (pid && !activeStatusById.has(pid)) {
+        activeStatusById.set(pid, { status: 'waiting' });
+      }
+    }
+    for (const pd of pendingRes.data || []) {
+      const pid = String(pd.id || '').trim();
+      if (pid && !activeStatusById.has(pid)) {
+        activeStatusById.set(pid, { status: 'pending' });
+      }
     }
 
-    const match = combinedMatches[0];
+    const poolById = new Map<string, RegistryRow>();
+    for (const row of [
+      ...(exactRes.data || []),
+      ...(nameRes.data || []),
+      ...((recentRegRes.data || []) as RegistryRow[]),
+    ] as RegistryRow[]) {
+      const rid = String(row.id ?? '').trim();
+      if (!rid || poolById.has(rid)) continue;
+      poolById.set(rid, row);
+    }
+
+    // Also include anyone currently in waiting/pending even if missing from top 450 registry
+    for (const qRow of [...(waitingRes.data || []), ...(pendingRes.data || [])]) {
+      const rid = String(qRow.id ?? '').trim();
+      if (!rid || poolById.has(rid)) continue;
+      poolById.set(rid, {
+        id: rid,
+        name: String(qRow.name ?? rid),
+        latest_skill: qRow.skill != null ? Number(qRow.skill) : 2,
+        last_seen: new Date().toISOString(),
+        total_visits: 0,
+        type: resolvePlayerType(rid),
+      });
+    }
+
+    type RankedMatch = {
+      row: RegistryRow;
+      matchType: NameMatchType;
+      similarity: number;
+      activeStatus: 'playing' | 'waiting' | 'pending' | null;
+      activeCourt?: string;
+    };
+
+    const ranked: RankedMatch[] = [];
+    for (const row of poolById.values()) {
+      const cls = classifyPlayerMatch(cleanQuery, row.id, String(row.name || ''));
+      if (!cls) continue;
+      const live = activeStatusById.get(row.id);
+      ranked.push({
+        row,
+        matchType: cls.matchType,
+        similarity: cls.similarity,
+        activeStatus: live?.status ?? null,
+        activeCourt: live?.court,
+      });
+    }
+
+    const typePriority: Record<NameMatchType, number> = {
+      exact_id: 4,
+      exact_name: 3,
+      contains: 2,
+      similar: 1,
+    };
+
+    ranked.sort((a, b) => {
+      const tp = typePriority[b.matchType] - typePriority[a.matchType];
+      if (tp !== 0) return tp;
+      if (Math.abs(b.similarity - a.similarity) > 0.01) return b.similarity - a.similarity;
+      // Prefer currently active players, then most recently seen
+      const actA = a.activeStatus ? 1 : 0;
+      const actB = b.activeStatus ? 1 : 0;
+      if (actB !== actA) return actB - actA;
+      return String(b.row.last_seen || '').localeCompare(String(a.row.last_seen || ''));
+    });
+
+    const topMatches = ranked.slice(0, 15);
+    const match = topMatches[0];
     if (match) {
-      const list = combinedMatches.map((m) => ({
-        id: m.id,
-        name: m.name,
-        skill: Number(m.latest_skill ?? 2),
-        displaySkill: mapDisplaySkill(m.latest_skill ?? 2),
-        lastSeen: m.last_seen,
-        totalVisits: Number(m.total_visits ?? 0),
-        type: m.type || 'Emp',
+      const list = topMatches.map((item) => ({
+        id: item.row.id,
+        name: item.row.name,
+        skill: Number(item.row.latest_skill ?? 2),
+        displaySkill: mapDisplaySkill(item.row.latest_skill ?? 2),
+        lastSeen: item.row.last_seen,
+        totalVisits: Number(item.row.total_visits ?? 0),
+        type: resolvePlayerType(String(item.row.id), item.row.type),
+        matchType: item.matchType,
+        similarity: Math.round(item.similarity * 100) / 100,
+        activeStatus: item.activeStatus,
+        activeCourt: item.activeCourt,
       }));
 
       return NextResponse.json({
         found: true,
-        id: match.id,
-        name: match.name,
-        skill: Number(match.latest_skill ?? 2),
-        displaySkill: mapDisplaySkill(match.latest_skill ?? 2),
-        lastSeen: match.last_seen,
-        totalVisits: Number(match.total_visits ?? 0),
-        type: match.type || 'Emp',
+        exactMatch: match.matchType === 'exact_id' || match.matchType === 'exact_name',
+        id: match.row.id,
+        name: match.row.name,
+        skill: Number(match.row.latest_skill ?? 2),
+        displaySkill: mapDisplaySkill(match.row.latest_skill ?? 2),
+        lastSeen: match.row.last_seen,
+        totalVisits: Number(match.row.total_visits ?? 0),
+        type: resolvePlayerType(String(match.row.id), match.row.type),
+        activeStatus: match.activeStatus,
+        activeCourt: match.activeCourt,
         list,
         data: list,
       });
     }
 
-    return NextResponse.json({ found: false });
+    return NextResponse.json({ found: false, exactMatch: false, list: [], data: [] });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Lookup failed';
     return NextResponse.json({ found: false, error: message }, { status: 500 });

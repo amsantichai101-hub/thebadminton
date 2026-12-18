@@ -2,8 +2,15 @@
 
 import { useEffect, useState, useRef, useCallback } from 'react'
 import Swal from 'sweetalert2'
-import type { AppState, MatchMode, PreviewMatch, WaitingPlayer as Player } from '@/lib/types'
-import { extractBestMatch } from '@/utils/matchmaking'
+import type {
+  AppState,
+  MatchMode,
+  PlayerLifetimeStats,
+  PlayerTodayStats,
+  PreviewMatch,
+  WaitingPlayer as Player,
+} from '@/lib/types'
+import { normalizePlayerName } from '@/lib/nameMatch'
 import { supabase } from '@/lib/supabaseClient'
 import {
   Home as HomeIcon,
@@ -34,6 +41,8 @@ import ProfileTab from '@/components/tabs/ProfileTab'
 import FocusMode from '@/components/tabs/FocusMode'
 import { BadmintonBackdrop } from '@/components/ShuttlecockIcon'
 import MoodPickerModal from '@/components/MoodPickerModal'
+import SmartCheckInModal from '@/components/SmartCheckInModal'
+import SmartSignOutModal from '@/components/SmartSignOutModal'
 import { getSkillTheme, formatSkillValue } from '@/lib/skillTheme'
 
 const APP_VERSION = '3.0.0'
@@ -53,9 +62,17 @@ const EMPTY_STATE: AppState = {
   enableNotify: true,
   autoApprove: false,
   enforcePlayTime: false,
+  autoSessionSchedule: true,
+  checkoutReminderEnabled: false,
+  checkoutReminderLastSentAt: null,
+  lastAutoEndAt: null,
   isWithinPlayTime: true,
+  isBeforePlayStart: false,
+  isAfterPlayEnd: false,
   playStartTime: '20:00',
   playEndTime: '22:30',
+  sessionStartIso: null,
+  sessionEndIso: null,
   matchMode: 'smart',
   courtCount: 0,
   avgMatchDuration: 15,
@@ -66,6 +83,91 @@ const EMPTY_STATE: AppState = {
   previewQueue: [],
   manualPreviews: [],
   serverTime: '',
+}
+
+const PLAYER_HINT_STORAGE_KEY = 'badminton_last_player_hint'
+const EXPLICIT_SIGNOUT_KEY = 'badminton_explicit_signout'
+const PLAYER_HINT_COOKIE = 'badminton_player_hint'
+
+function readPlayerHintCookie(): { id?: string; name?: string; skill?: number } | null {
+  if (typeof document === 'undefined') return null
+  try {
+    const match = document.cookie
+      .split('; ')
+      .find((row) => row.startsWith(`${PLAYER_HINT_COOKIE}=`))
+    if (!match) return null
+    const raw = decodeURIComponent(match.split('=').slice(1).join('='))
+    const parsed = JSON.parse(raw)
+    if (parsed && (parsed.id || parsed.name)) return parsed
+  } catch {}
+  return null
+}
+
+function writePlayerHintCookie(hint: { id: string; name: string; skill?: number }) {
+  if (typeof document === 'undefined') return
+  try {
+    const encoded = encodeURIComponent(JSON.stringify(hint))
+    document.cookie = `${PLAYER_HINT_COOKIE}=${encoded}; path=/; max-age=604800; SameSite=Lax`
+  } catch {}
+}
+
+function clearPlayerHintCookie() {
+  if (typeof document === 'undefined') return
+  try {
+    document.cookie = `${PLAYER_HINT_COOKIE}=; path=/; max-age=0; SameSite=Lax`
+  } catch {}
+}
+
+function findActivePlayerInState(
+  st: AppState,
+  hint: { id?: string; name?: string }
+): { id: string; name: string; skill: number } | null {
+  const activeList: Array<{ id: string; name: string; skill: number }> = []
+  const seen = new Set<string>()
+
+  for (const c of st.playing || []) {
+    const slots = [
+      { id: c.p1Id, name: c.p1Name, skill: c.p1Skill },
+      { id: c.p2Id, name: c.p2Name, skill: c.p2Skill },
+      { id: c.p3Id, name: c.p3Name, skill: c.p3Skill },
+      { id: c.p4Id, name: c.p4Name, skill: c.p4Skill },
+    ]
+    for (const sl of slots) {
+      const id = String(sl.id || '').trim()
+      if (!id || seen.has(id)) continue
+      seen.add(id)
+      activeList.push({ id, name: String(sl.name || id), skill: Number(sl.skill ?? 2) })
+    }
+  }
+  for (const p of st.waiting || []) {
+    const id = String(p.id || '').trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    activeList.push({
+      id,
+      name: String(p.name || id).replace(/\s*\(พัก\)\s*/g, '').trim(),
+      skill: Number(p.skill ?? 2),
+    })
+  }
+  for (const p of st.pending || []) {
+    const id = String(p.id || '').trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    activeList.push({ id, name: String(p.name || id), skill: Number(p.skill ?? 2) })
+  }
+
+  const targetId = String(hint.id || '').trim()
+  if (targetId) {
+    const byId = activeList.find((p) => p.id === targetId)
+    if (byId) return byId
+  }
+
+  const normName = normalizePlayerName(hint.name)
+  if (normName) {
+    const byName = activeList.filter((p) => normalizePlayerName(p.name) === normName)
+    if (byName.length === 1) return byName[0]
+  }
+  return null
 }
 
 const extractTimeFromId = (id: string) => {
@@ -131,6 +233,12 @@ export default function Home() {
     { id: number; title: string; body: string; time: string; isRead: boolean }[]
   >([])
   const [myPlayHistory, setMyPlayHistory] = useState<any[]>([])
+  const [myTodayStats, setMyTodayStats] = useState<PlayerTodayStats | null>(null)
+  const [myLifetimeStats, setMyLifetimeStats] = useState<PlayerLifetimeStats | null>(null)
+  const [isLoadingProfileStats, setIsLoadingProfileStats] = useState(false)
+  const [isCheckInModalOpen, setIsCheckInModalOpen] = useState(false)
+  const [isSignOutModalOpen, setIsSignOutModalOpen] = useState(false)
+  const [isReCheckingIn, setIsReCheckingIn] = useState(false)
 
   const [capsuleAlert, setCapsuleAlert] = useState<{
     title: string
@@ -404,6 +512,7 @@ export default function Home() {
     const target = profileOverride ?? myProfile
     if (!target?.id) return
     const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' }).slice(0, 10)
+    setIsLoadingProfileStats(true)
     try {
       const res = await fetch(
         `/api/report?date=${encodeURIComponent(today)}&playerId=${encodeURIComponent(target.id)}`,
@@ -412,9 +521,75 @@ export default function Home() {
       if (res.ok) {
         const data = await res.json()
         setMyPlayHistory(data.tableData || [])
+        if (data.todayStats) setMyTodayStats(data.todayStats)
+        if (data.lifetimeStats) setMyLifetimeStats(data.lifetimeStats)
+      }
+    } catch {
+    } finally {
+      setIsLoadingProfileStats(false)
+    }
+  }, [myProfile])
+
+  const saveProfileSession = useCallback(
+    (player: { id: string; name: string }, skill?: number) => {
+      const cleanProfile = {
+        id: String(player.id).trim(),
+        name: String(player.name || player.id).replace(/\s*\(พัก\)\s*/g, '').trim(),
+      }
+      try {
+        localStorage.setItem('myProfile', JSON.stringify(cleanProfile))
+        if (skill != null && Number.isFinite(Number(skill)) && Number(skill) > 0) {
+          localStorage.setItem('myProfileSkill', String(skill))
+        }
+        localStorage.setItem(
+          PLAYER_HINT_STORAGE_KEY,
+          JSON.stringify({ ...cleanProfile, skill: skill ?? undefined })
+        )
+        localStorage.removeItem(EXPLICIT_SIGNOUT_KEY)
+      } catch {}
+      writePlayerHintCookie({ ...cleanProfile, skill: skill ?? undefined })
+      setMyProfile(cleanProfile)
+      setShowStaleSessionModal(false)
+    },
+    []
+  )
+
+  const clearProfileSession = useCallback((explicit = false) => {
+    try {
+      localStorage.removeItem('myProfile')
+      localStorage.removeItem('myProfileSkill')
+      sessionStorage.removeItem('justCheckedIn')
+      if (explicit) {
+        localStorage.removeItem(PLAYER_HINT_STORAGE_KEY)
+        localStorage.setItem(EXPLICIT_SIGNOUT_KEY, String(Date.now()))
       }
     } catch {}
-  }, [myProfile])
+    if (explicit) {
+      clearPlayerHintCookie()
+    }
+    setMyProfile(null)
+    setMyPlayHistory([])
+    setMyTodayStats(null)
+    setMyLifetimeStats(null)
+    setShowStaleSessionModal(false)
+    prevStatusRef.current = 'idle'
+  }, [])
+
+  const syncExistingPushSubscription = useCallback(async (playerId: string) => {
+    if (typeof window === 'undefined' || !playerId) return
+    if (!('Notification' in window) || Notification.permission !== 'granted') return
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return
+    try {
+      const reg = await navigator.serviceWorker.getRegistration('/')
+      const sub = await reg?.pushManager?.getSubscription()
+      if (!sub) return
+      await fetch('/api/webpush', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'subscribe', subscription: sub, userId: playerId }),
+      })
+    } catch {}
+  }, [])
 
   const handleTabClick = useCallback(
     (tab: 'home' | 'queue' | 'notifications' | 'profile') => {
@@ -696,25 +871,134 @@ export default function Home() {
     }
   }, [refresh, scheduleRefresh, addNotification])
 
-  // Stale session guard: NEVER trigger during connection error or before real state loads
+  // Smart auto-sync & stale session guard:
+  // 1) If local session was dropped (cleared storage / reloaded PWA) and player is still active today -> auto-sync seamlessly!
+  // 2) If profile ID changed but same unique name is active today -> auto-sync ID without interrupting user!
+  // 3) Only show Stale Session Modal when genuinely not in active queue/court.
   useEffect(() => {
-    if (!myProfile || !hasRealState || !state || connectionError) {
+    if (!hasRealState || !state || connectionError) {
       setShowStaleSessionModal(false)
       return
     }
 
-    const isInWaiting = (state.waiting || []).some((p) => p.id === myProfile.id)
-    const isInPending = (state.pending || []).some((p) => p.id === myProfile.id)
-    const isPlaying = (state.playing || []).some(
-      (c) =>
-        c.p1Id === myProfile.id ||
-        c.p2Id === myProfile.id ||
-        c.p3Id === myProfile.id ||
-        c.p4Id === myProfile.id
-    )
+    if (!myProfile) {
+      setShowStaleSessionModal(false)
+      try {
+        if (localStorage.getItem(EXPLICIT_SIGNOUT_KEY)) return
+        let hint: { id?: string; name?: string; skill?: number } | null = null
+        const rawHint = localStorage.getItem(PLAYER_HINT_STORAGE_KEY)
+        if (rawHint) hint = JSON.parse(rawHint)
+        if (!hint) hint = readPlayerHintCookie()
+        if (!hint) return
 
-    setShowStaleSessionModal(!isInWaiting && !isInPending && !isPlaying)
-  }, [state, hasRealState, connectionError, myProfile])
+        const liveMatch = findActivePlayerInState(state, hint)
+        if (liveMatch) {
+          saveProfileSession({ id: liveMatch.id, name: liveMatch.name }, liveMatch.skill)
+          syncExistingPushSubscription(liveMatch.id)
+          Toast.fire({ title: `ซิงค์เซสชั่นของ ${liveMatch.name} กลับคืนให้อัตโนมัติ` })
+        }
+      } catch {}
+      return
+    }
+
+    const liveById = findActivePlayerInState(state, { id: myProfile.id })
+    if (liveById) {
+      setShowStaleSessionModal(false)
+      if (liveById.name && liveById.name !== myProfile.name) {
+        saveProfileSession({ id: liveById.id, name: liveById.name }, liveById.skill)
+      }
+      return
+    }
+
+    // Fallback: if ID changed (e.g. re-added under another ID with same name), auto-sync!
+    const liveByName = findActivePlayerInState(state, { name: myProfile.name })
+    if (liveByName) {
+      saveProfileSession({ id: liveByName.id, name: liveByName.name }, liveByName.skill)
+      syncExistingPushSubscription(liveByName.id)
+      Toast.fire({ title: `ซิงค์คิวของ ${liveByName.name} ให้อัตโนมัติแล้ว` })
+      return
+    }
+
+    setShowStaleSessionModal(true)
+  }, [state, hasRealState, connectionError, myProfile, saveProfileSession, syncExistingPushSubscription])
+
+  // Auto-load profile stats whenever Profile tab is open or player's daily count changes
+  useEffect(() => {
+    if (activeTab === 'profile' && myProfile?.id) {
+      fetchProfileHistory(myProfile)
+    }
+  }, [activeTab, myProfile, myQueueData?.playCount, state?.playing?.length, fetchProfileHistory])
+
+  // In-app 30-minute checkout reminder alert (synced from server CheckoutReminderLastSentAt)
+  useEffect(() => {
+    if (!hasRealState || !state || !myProfile) return
+    if (!state.checkoutReminderEnabled || !state.checkoutReminderLastSentAt) return
+    const isQueuedNotPlaying = Boolean((myQueueData || myPending) && !amIPlaying)
+    if (!isQueuedNotPlaying) return
+
+    const sentMs = new Date(state.checkoutReminderLastSentAt).getTime()
+    if (!Number.isFinite(sentMs)) return
+    // Only trigger if reminder fired within the last 25 minutes
+    if (Date.now() - sentMs > 25 * 60 * 1000) return
+
+    try {
+      const lastSeen = localStorage.getItem('badminton_last_seen_checkout_reminder')
+      if (lastSeen === state.checkoutReminderLastSentAt) return
+      localStorage.setItem('badminton_last_seen_checkout_reminder', state.checkoutReminderLastSentAt)
+    } catch {}
+
+    triggerNotification(
+      '🔔 อย่าลืมออกจากคิวหากไม่เล่นแล้ว',
+      `คุณ ${myProfile.name} หากเล่นเสร็จหรือกลับแล้ว กรุณากด "ออกคิว" เพื่อให้ระบบจัดคิวเพื่อนๆ ได้แม่นยำ`,
+      [200, 100, 200],
+      'home',
+      { skipOsWhenRecentPush: true }
+    )
+  }, [
+    hasRealState,
+    state,
+    myProfile,
+    myQueueData,
+    myPending,
+    amIPlaying,
+    triggerNotification,
+  ])
+
+  // Exact session boundary auto-refresh: trigger right when PlayStartTime or PlayEndTime arrives
+  useEffect(() => {
+    if (!hasRealState || !state?.autoSessionSchedule) return
+    if ((state.playing || []).length === 0) return
+
+    const nowMs = Date.now()
+    let targetMs: number | null = null
+
+    if (state.isBeforePlayStart && state.sessionStartIso) {
+      const startMs = new Date(state.sessionStartIso).getTime()
+      if (Number.isFinite(startMs) && startMs > nowMs) targetMs = startMs + 1500
+    } else if (!state.isAfterPlayEnd && state.sessionEndIso) {
+      const endMs = new Date(state.sessionEndIso).getTime()
+      if (Number.isFinite(endMs) && endMs > nowMs) targetMs = endMs + 1500
+    }
+
+    if (!targetMs) return
+    const delay = targetMs - nowMs
+    // Only schedule timer if boundary is within 3 hours
+    if (delay <= 0 || delay > 3 * 60 * 60 * 1000) return
+
+    const t = setTimeout(() => {
+      refresh(false, true)
+    }, delay)
+    return () => clearTimeout(t)
+  }, [
+    hasRealState,
+    state?.autoSessionSchedule,
+    state?.isBeforePlayStart,
+    state?.isAfterPlayEnd,
+    state?.sessionStartIso,
+    state?.sessionEndIso,
+    state?.playing?.length,
+    refresh,
+  ])
 
   // Admin config helper
   const saveConfigKey = async (key: string, value: string, successMsg?: string) => {
@@ -788,6 +1072,51 @@ export default function Home() {
       String(checked),
       checked ? 'เปิดบังคับเวลาเปิด-ปิดก๊วนแล้ว' : 'ปิดการบังคับเวลาเปิด-ปิดก๊วนแล้ว'
     )
+  }
+
+  const toggleAutoSessionSchedule = async (checked: boolean) => {
+    if (!admin) return
+    await saveConfigKey(
+      'AutoSessionSchedule',
+      String(checked),
+      checked
+        ? 'เปิดเริ่มนับเวลาจริงและจบแมตช์อัตโนมัติตามเวลาเปิดก๊วนแล้ว'
+        : 'ปิดการนับเวลาและจบแมตช์อัตโนมัติตามเวลาแล้ว'
+    )
+  }
+
+  const toggleCheckoutReminder = async (checked: boolean) => {
+    if (!admin) return
+    await saveConfigKey(
+      'CheckoutReminderEnabled',
+      String(checked),
+      checked
+        ? 'เปิดแจ้งเตือนอย่าลืมออกคิวทุก 30 นาทีแล้ว'
+        : 'ปิดแจ้งเตือนออกคิวทุก 30 นาทีแล้ว'
+    )
+  }
+
+  const sendCheckoutReminderNow = async () => {
+    if (!admin) return
+    setIsGlobalProcessing(true)
+    try {
+      const res = await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'send_checkout_reminder' }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data?.ok === false) {
+        Toast.fire({ title: data?.message || 'ส่งแจ้งเตือนไม่สำเร็จ' })
+        return
+      }
+      await refresh(false, true)
+      Toast.fire({ title: data?.message || 'ส่งแจ้งเตือนออกคิวเรียบร้อย' })
+    } catch {
+      Toast.fire({ title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ' })
+    } finally {
+      setIsGlobalProcessing(false)
+    }
   }
 
   const updateMatchMode = async (mode: MatchMode) => {
@@ -1146,21 +1475,63 @@ export default function Home() {
         await fetch('/api/checkout', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ id: myProfile.id }),
+          body: JSON.stringify({ id: myProfile.id, allowMissing: true }),
         }).catch(() => null)
       } finally {
         setIsGlobalProcessing(false)
       }
     }
-    localStorage.removeItem('myProfile')
-    localStorage.removeItem('myProfileSkill')
-    sessionStorage.removeItem('justCheckedIn')
-    setMyProfile(null)
-    setMyPlayHistory([])
-    setShowStaleSessionModal(false)
-    prevStatusRef.current = 'idle'
+    clearProfileSession(true)
     await refresh(false, true)
     Toast.fire({ title: 'ออกจากระบบเรียบร้อย สามารถ Check-in ใหม่ได้ทันที' })
+  }
+
+  const handleQuickReCheckIn = async () => {
+    if (!myProfile || isReCheckingIn) return
+    setIsReCheckingIn(true)
+    try {
+      const skill = getMySkillLevel() || 2
+      const res = await fetch('/api/checkin', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          id: myProfile.id,
+          name: myProfile.name,
+          skill,
+          isGuest: false,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.status === 409 && data?.alreadyActive) {
+        saveProfileSession(
+          { id: String(data.id || myProfile.id), name: String(data.name || myProfile.name) },
+          Number(data.skill ?? skill)
+        )
+        await refresh(false, true)
+        Toast.fire({ title: 'ซิงค์สถานะในคิวให้เรียบร้อยแล้ว' })
+        return
+      }
+      if (!res.ok || data?.ok === false) {
+        Toast.fire({ title: data?.message || 'Check In กลับไม่สำเร็จ' })
+        return
+      }
+      saveProfileSession(
+        { id: String(data.id || myProfile.id), name: String(data.name || myProfile.name) },
+        Number(data.skill ?? skill)
+      )
+      syncExistingPushSubscription(String(data.id || myProfile.id))
+      await refresh(false, true)
+      Toast.fire({
+        title:
+          data?.queueStatus === 'waiting'
+            ? `Check In ${data.name || myProfile.name} กลับเข้าคิวเรียบร้อย!`
+            : `ส่งคำขอเข้าคิวของ ${data.name || myProfile.name} แล้ว`,
+      })
+    } catch {
+      Toast.fire({ title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ' })
+    } finally {
+      setIsReCheckingIn(false)
+    }
   }
 
   const clearBrowserData = () => {
@@ -1174,16 +1545,13 @@ export default function Home() {
       confirmButtonColor: '#ef4444',
     }).then(async (r) => {
       if (!r.isConfirmed) return
-      localStorage.removeItem('myProfile')
-      localStorage.removeItem('myProfileSkill')
+      clearProfileSession(true)
       localStorage.removeItem('badminton_notify_history')
+      localStorage.removeItem('badminton_last_seen_checkout_reminder')
       sessionStorage.clear()
-      setMyProfile(null)
-      setMyPlayHistory([])
       setNotifyHistory([])
       setSelected([])
       setSelectedPending([])
-      prevStatusRef.current = 'idle'
       await refresh(false, true)
       Toast.fire({ title: 'ล้างข้อมูลในเครื่องเรียบร้อย' })
     })
@@ -1524,101 +1892,30 @@ export default function Home() {
   }
 
   const triggerReshuffle = async (matchData?: any) => {
-    const targetIndex = previewQueue.findIndex((m) => m.matchId === matchData?.matchId)
-    if (targetIndex === -1) return
-
+    if (!admin || !matchData?.matchId) return
     setIsGlobalProcessing(true)
     try {
-      const precedingMatches = previewQueue.slice(0, targetIndex)
-      const existingManualIds = new Set(manualPreviews.map((m) => m.matchId))
-      const lockedPlayerIds = new Set<string>()
-      const upserts: Array<{
-        court_name: string
-        p1_id: string
-        p2_id: string
-        p3_id: string
-        p4_id: string
-      }> = []
-
-      // Protect ALL other locked manual previews (both before and after targetIndex) so reshuffling never steals a locked player
-      for (const mp of manualPreviews) {
-        if (mp.matchId === matchData.matchId) continue
-        mp.teams.flat().forEach((p) => lockedPlayerIds.add(String(p.id)))
-      }
-
-      for (let i = 0; i < precedingMatches.length; i++) {
-        const m = precedingMatches[i]
-        m.teams.flat().forEach((p) => lockedPlayerIds.add(String(p.id)))
-
-        if (!existingManualIds.has(m.matchId)) {
-          const timeOffset = Date.now() - 10000 + i
-          const newMatchId = `U-pinned-${timeOffset}-${Math.floor(Math.random() * 10000)}`
-          upserts.push({
-            court_name: newMatchId,
-            p1_id: m.teams[0][0].id,
-            p2_id: m.teams[0][1].id,
-            p3_id: m.teams[1][0].id,
-            p4_id: m.teams[1][1].id,
-          })
-        }
-      }
-
-      const availableWaiters = activeWaiting.filter((p) => !lockedPlayerIds.has(String(p.id)))
-      if (availableWaiters.length < 4) {
-        Toast.fire({ title: 'ผู้เล่นรอคิวว่างไม่ครบ 4 คน ไม่สามารถสุ่มใหม่ได้' })
-        return
-      }
-
-      // Fisher-Yates shuffle
-      const shuffled = [...availableWaiters]
-      for (let i = shuffled.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1))
-        ;[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]
-      }
-      const effectiveMode = matchMode === 'manual' ? 'smart' : matchMode
-      const bestMatch = extractBestMatch(shuffled, [], new Date(), effectiveMode) || {
-        teams: [
-          [shuffled[0], shuffled[1]],
-          [shuffled[2], shuffled[3]],
-        ],
-      }
-
-      const baseTime = matchData.matchId.startsWith('auto-')
-        ? Date.now()
-        : extractTimeFromId(matchData.matchId)
-      const newReshuffledId = `U-reshuffle-${baseTime}-${Math.floor(Math.random() * 10000)}`
-
-      upserts.push({
-        court_name: newReshuffledId,
-        p1_id: bestMatch.teams[0][0].id,
-        p2_id: bestMatch.teams[0][1].id,
-        p3_id: bestMatch.teams[1][0].id,
-        p4_id: bestMatch.teams[1][1].id,
-      })
-
-      const deleteIds =
-        matchData.dbId && !matchData.matchId.startsWith('auto-') ? [matchData.dbId] : []
-      const deleteCourtNames =
-        !matchData.matchId.startsWith('auto-') && matchData.matchId ? [matchData.matchId] : []
-
-      const saveRes = await fetch('/api/manual-queue', {
+      const res = await fetch('/api/reshuffle', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'batch',
-          deleteIds,
-          deleteCourtNames,
-          upserts,
+          matchId: matchData.matchId,
+          dbId: matchData.dbId ?? null,
         }),
       })
-      const saveData = await saveRes.json().catch(() => ({}))
-      if (!saveRes.ok || saveData?.ok === false) {
-        Toast.fire({ title: saveData?.message || 'บันทึกคิวที่สุ่มใหม่ไม่สำเร็จ' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data?.ok === false) {
+        Toast.fire({ title: data?.message || 'สุ่มคู่ใหม่ไม่สำเร็จ' })
         return
       }
-
       await refresh(false, true)
-      Toast.fire({ title: 'สุ่มคู่ใหม่และอัปเดตคิวแล้ว' })
+      Toast.fire({
+        title: data?.qualityTag
+          ? `สุ่มคู่ใหม่แล้ว (${data.qualityTag})`
+          : 'สุ่มคู่ใหม่และอัปเดตคิวแล้ว',
+      })
+    } catch {
+      Toast.fire({ title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จระหว่างสุ่มคู่ใหม่' })
     } finally {
       setIsGlobalProcessing(false)
     }
@@ -1695,437 +1992,11 @@ export default function Home() {
   }
 
   const openCheckIn = () => {
-    Swal.fire({
-      title: 'Check In เข้าคิว',
-      html: `
-        <style> .swal2-container .swal2-popup { overflow: visible !important; padding-bottom: 2rem; } </style>
-        <div class="flex flex-col gap-4 text-left w-full relative">
-          <input type="hidden" id="currentMode" value="search">
-          <input type="hidden" id="hidId">
-          <input type="hidden" id="hidName">
-          <input type="hidden" id="hidSkill">
-
-          <div class="flex p-1 bg-slate-100 rounded-lg shadow-inner gap-1">
-            <button type="button" id="tabSearch" class="flex-1 py-2 text-[11px] font-bold rounded-md shadow-sm bg-white text-blue-700 transition-all">เคยมีข้อมูล</button>
-            <button type="button" id="tabNew" class="flex-1 py-2 text-[11px] font-bold rounded-md text-slate-500 hover:text-slate-700 transition-all">มาครั้งแรก</button>
-            <button type="button" id="tabSync" class="flex-1 py-2 text-[11px] font-bold rounded-md text-rose-500 hover:text-rose-700 transition-all">กู้คืนโปรไฟล์</button>
-          </div>
-
-          <div id="secSearch" class="flex flex-col gap-2 min-h-[180px]">
-             <label class="text-[10px] font-bold text-slate-500 block uppercase">ค้นหาด้วยชื่อ หรือ รหัสพนักงาน</label>
-             <div class="flex gap-2 relative">
-                <input id="swSearch" class="w-full p-3 border border-blue-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-blue-500 outline-none placeholder-slate-400" placeholder="พิมพ์ชื่อ หรือรหัส..." autocomplete="off">
-                <button id="swClearBtn" type="button" class="bg-slate-200 hover:bg-slate-300 text-slate-600 font-bold px-3 rounded-lg shadow-sm hidden transition">✕</button>
-             </div>
-
-             <div id="swTableContainer" class="w-full bg-white border border-slate-200 shadow-sm rounded-lg hidden max-h-48 overflow-y-auto mt-1"></div>
-
-             <div id="searchSelectedPreview" class="hidden mt-2 p-4 bg-blue-50 border border-blue-200 rounded-xl shadow-sm text-sm">
-                <div class="text-[10px] text-blue-600 font-black mb-2 tracking-widest uppercase">เลือกผู้เล่นนี้แล้ว</div>
-                <div class="flex justify-between items-center bg-white p-2 rounded-lg shadow-sm">
-                  <div class="flex flex-col">
-                    <span id="previewName" class="font-bold text-slate-700 text-base"></span>
-                    <span id="previewId" class="text-[10px] font-mono text-slate-400"></span>
-                  </div>
-                  <span id="previewSkill" class="bg-blue-600 text-white text-[10px] px-2.5 py-1 rounded-md font-bold shadow-sm"></span>
-                </div>
-                <p class="text-[10px] text-slate-500 mt-3 text-center">กดปุ่ม Check In ด้านล่างเพื่อเข้าคิวได้เลย</p>
-             </div>
-          </div>
-
-          <div id="secNew" class="hidden flex-col gap-3 min-h-[180px]">
-              <label class="flex items-center gap-2 text-sm font-bold text-slate-600 bg-amber-50 border border-amber-200 p-3 rounded-lg cursor-pointer hover:bg-amber-100 transition shadow-sm">
-                <input type="checkbox" id="swGuest" class="w-4 h-4 text-amber-600"> <span class="flex flex-col">Guest <span class="text-[10px] font-normal text-slate-500">ไม่มีรหัสพนักงาน ระบบจะออกรหัส Guest ให้อัตโนมัติ</span></span>
-              </label>
-
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-1">
-                  <div>
-                      <label class="text-[10px] font-bold text-slate-500 mb-1 block uppercase">Employee No. (รหัสพนักงาน)</label>
-                      <input id="swID" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="เช่น 12345" value="${myProfile?.id && !myProfile.id.startsWith('9') ? myProfile.id : ''}">
-                  </div>
-                  <div>
-                      <label class="text-[10px] font-bold text-slate-500 mb-1 block uppercase">Display Name (ชื่อเล่น)</label>
-                      <input id="swName" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="ชื่อเล่น" value="${myProfile?.name || ''}">
-                  </div>
-              </div>
-
-              <div class="mt-1">
-                  <label class="text-[10px] font-bold text-slate-500 mb-1 block uppercase">Level (เลือกระดับฝีมือตามจริง)</label>
-                  <select id="swSkill" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-blue-500 outline-none">
-                    <option value="1">1 (มือใหม่แกะกล่อง)</option>
-                    <option value="2" selected>2 (มือใหม่เริ่มมีทรง)</option>
-                    <option value="3">3 (มือกลาง มีพื้นฐาน)</option>
-                    <option value="4">4 (มือตึง สายคุมเกมส์)</option>
-                    <option value="5">5 (มือปีศาจ)</option>
-                  </select>
-              </div>
-          </div>
-
-          <div id="secSync" class="hidden flex-col gap-2 min-h-[180px]">
-             <div class="bg-rose-50 border border-rose-200 p-3 rounded-lg mb-2">
-                <p class="text-xs text-rose-700 font-bold mb-1">ใช้เมื่อมีชื่ออยู่ในคิวแล้ว</p>
-                <p class="text-[10px] text-rose-600 leading-tight">กรณีเปลี่ยนมือถือหรือล้างแคช ค้นหาชื่อเพื่อผูกโปรไฟล์กลับโดยไม่ต้องต่อคิวใหม่</p>
-             </div>
-             <input id="syncSearchInput" class="w-full p-3 border border-rose-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-rose-500 outline-none placeholder-slate-400" placeholder="ค้นหาชื่อในคิว..." autocomplete="off">
-             <div id="syncTableContainer" class="w-full bg-white border border-slate-200 shadow-sm rounded-lg hidden max-h-48 overflow-y-auto mt-1"></div>
-          </div>
-        </div>
-      `,
-      didOpen: () => {
-        const currentMode = document.getElementById('currentMode') as HTMLInputElement
-        const tabSearch = document.getElementById('tabSearch') as HTMLButtonElement
-        const tabNew = document.getElementById('tabNew') as HTMLButtonElement
-        const tabSync = document.getElementById('tabSync') as HTMLButtonElement
-        const secSearch = document.getElementById('secSearch') as HTMLDivElement
-        const secNew = document.getElementById('secNew') as HTMLDivElement
-        const secSync = document.getElementById('secSync') as HTMLDivElement
-
-        const switchTab = (mode: string) => {
-          currentMode.value = mode
-          tabSearch.className =
-            mode === 'search'
-              ? 'flex-1 py-2 text-[11px] font-bold rounded-md shadow-sm bg-white text-blue-700 transition-all'
-              : 'flex-1 py-2 text-[11px] font-bold rounded-md text-slate-500 hover:text-slate-700 transition-all bg-transparent shadow-none'
-          tabNew.className =
-            mode === 'new'
-              ? 'flex-1 py-2 text-[11px] font-bold rounded-md shadow-sm bg-white text-blue-700 transition-all'
-              : 'flex-1 py-2 text-[11px] font-bold rounded-md text-slate-500 hover:text-slate-700 transition-all bg-transparent shadow-none'
-          tabSync.className =
-            mode === 'sync'
-              ? 'flex-1 py-2 text-[11px] font-bold rounded-md shadow-sm bg-rose-500 text-white transition-all'
-              : 'flex-1 py-2 text-[11px] font-bold rounded-md text-rose-500 hover:text-rose-700 transition-all bg-transparent shadow-none'
-
-          secSearch.classList.toggle('hidden', mode !== 'search')
-          secSearch.classList.toggle('flex', mode === 'search')
-          secNew.classList.toggle('hidden', mode !== 'new')
-          secNew.classList.toggle('flex', mode === 'new')
-          secSync.classList.toggle('hidden', mode !== 'sync')
-          secSync.classList.toggle('flex', mode === 'sync')
-        }
-
-        tabSearch.onclick = () => switchTab('search')
-        tabNew.onclick = () => switchTab('new')
-        tabSync.onclick = () => switchTab('sync')
-
-        const swSearch = document.getElementById('swSearch') as HTMLInputElement
-        const swTableContainer = document.getElementById('swTableContainer') as HTMLDivElement
-        const swClearBtn = document.getElementById('swClearBtn') as HTMLButtonElement
-        const searchSelectedPreview = document.getElementById('searchSelectedPreview') as HTMLDivElement
-        const hidId = document.getElementById('hidId') as HTMLInputElement
-        const hidName = document.getElementById('hidName') as HTMLInputElement
-        const hidSkill = document.getElementById('hidSkill') as HTMLInputElement
-
-        const lockFields = (p: any) => {
-          hidId.value = p.id
-          hidName.value = p.name
-          hidSkill.value = String(p.skill ?? 2)
-          document.getElementById('previewId')!.textContent = 'ID: ' + p.id
-          document.getElementById('previewName')!.textContent = p.name
-          document.getElementById('previewSkill')!.textContent = 'Lv ' + formatSkillValue(p.skill ?? 2)
-          searchSelectedPreview.classList.remove('hidden')
-          swSearch.classList.add('hidden')
-          swTableContainer.classList.add('hidden')
-          swClearBtn.classList.remove('hidden')
-        }
-
-        const unlockFields = () => {
-          hidId.value = ''
-          hidName.value = ''
-          hidSkill.value = ''
-          searchSelectedPreview.classList.add('hidden')
-          swSearch.classList.remove('hidden')
-          swSearch.value = ''
-          swClearBtn.classList.add('hidden')
-          swTableContainer.innerHTML = ''
-          swSearch.focus()
-        }
-
-        swClearBtn.addEventListener('click', unlockFields)
-
-        let timeout: ReturnType<typeof setTimeout>
-        swSearch.addEventListener('input', () => {
-          clearTimeout(timeout)
-          swTableContainer.innerHTML = ''
-          if (swSearch.value.trim().length < 2) {
-            swTableContainer.classList.add('hidden')
-            return
-          }
-          timeout = setTimeout(async () => {
-            try {
-              const res = await fetch(`/api/player?q=${encodeURIComponent(swSearch.value.trim())}`)
-              const data = await res.json()
-              const playerList = Array.isArray(data)
-                ? data
-                : data.list || data.data || (data.found ? [data] : [])
-              swTableContainer.classList.remove('hidden')
-              if (playerList.length > 0) {
-                const table = document.createElement('table')
-                table.className = 'w-full text-left text-xs'
-                table.innerHTML =
-                  '<thead class="bg-slate-100 sticky top-0"><tr><th class="p-2">ID</th><th class="p-2">Name</th><th class="p-2 text-center">Lv</th><th class="p-2 text-center">Action</th></tr></thead>'
-                const tbody = document.createElement('tbody')
-                playerList.forEach((p: any) => {
-                  const tr = document.createElement('tr')
-                  tr.className = 'border-b border-slate-100 hover:bg-blue-50 transition-colors cursor-pointer'
-                  tr.onmousedown = (e) => {
-                    e.preventDefault()
-                    lockFields(p)
-                  }
-                  const tdId = document.createElement('td')
-                  tdId.className = 'p-2 font-bold text-blue-700'
-                  tdId.textContent = p.id
-                  const tdName = document.createElement('td')
-                  tdName.className = 'p-2 font-medium'
-                  tdName.textContent = p.name
-                  const tdLv = document.createElement('td')
-                  tdLv.className = 'p-2 text-center'
-                  tdLv.innerHTML = `<span class="bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-bold">${formatSkillValue(p.skill ?? 2)}</span>`
-                  const tdAction = document.createElement('td')
-                  tdAction.className = 'p-2 text-center'
-                  const btn = document.createElement('button')
-                  btn.type = 'button'
-                  btn.className =
-                    'bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded shadow-sm font-bold'
-                  btn.textContent = 'เลือก'
-                  tdAction.appendChild(btn)
-                  tr.append(tdId, tdName, tdLv, tdAction)
-                  tbody.appendChild(tr)
-                })
-                table.appendChild(tbody)
-                swTableContainer.appendChild(table)
-              } else {
-                swTableContainer.innerHTML =
-                  '<div class="p-4 text-center text-slate-400 text-xs">ไม่พบข้อมูลผู้เล่น<br/>(กดแท็บ "มาครั้งแรก" ด้านบนเพื่อลงทะเบียน)</div>'
-              }
-            } catch {}
-          }, 300)
-        })
-
-        const swGuest = document.getElementById('swGuest') as HTMLInputElement
-        const swID = document.getElementById('swID') as HTMLInputElement
-
-        swGuest.addEventListener('change', (e) => {
-          const isGuest = (e.target as HTMLInputElement).checked
-          swID.disabled = isGuest
-          if (isGuest) {
-            swID.classList.add('bg-slate-100', 'cursor-not-allowed', 'opacity-50')
-            swID.value = ''
-          } else {
-            swID.classList.remove('bg-slate-100', 'cursor-not-allowed', 'opacity-50')
-          }
-        })
-
-        const syncSearchInput = document.getElementById('syncSearchInput') as HTMLInputElement
-        const syncTableContainer = document.getElementById('syncTableContainer') as HTMLDivElement
-
-        syncSearchInput.addEventListener('input', () => {
-          const q = syncSearchInput.value.trim().toLowerCase()
-          syncTableContainer.innerHTML = ''
-          if (!q) {
-            syncTableContainer.classList.add('hidden')
-            return
-          }
-          const activeList = [
-            ...(state?.waiting || []),
-            ...(state?.pending || []),
-            ...(state?.playing || []).flatMap((c) => [
-              { id: c.p1Id, name: c.p1Name, skill: c.p1Skill },
-              { id: c.p2Id, name: c.p2Name, skill: c.p2Skill },
-              { id: c.p3Id, name: c.p3Name, skill: c.p3Skill },
-              { id: c.p4Id, name: c.p4Name, skill: c.p4Skill },
-            ]),
-          ]
-          const uniqueMap = new Map(activeList.map((p) => [p.id, p]))
-          const matches = Array.from(uniqueMap.values()).filter(
-            (p) => p.name.toLowerCase().includes(q) || String(p.id).toLowerCase().includes(q)
-          )
-          syncTableContainer.classList.remove('hidden')
-          if (matches.length === 0) {
-            syncTableContainer.innerHTML =
-              '<div class="p-4 text-center text-slate-400 text-xs">ไม่พบรายชื่อในคิวตอนนี้</div>'
-            return
-          }
-          matches.forEach((p) => {
-            const row = document.createElement('div')
-            row.className =
-              'flex justify-between items-center p-2.5 border-b border-slate-100 hover:bg-rose-50 text-xs'
-            const info = document.createElement('div')
-            info.innerHTML = `<div class="font-bold text-slate-800">${p.name}</div><div class="text-[10px] text-slate-400 font-mono">ID: ${p.id}</div>`
-            const btn = document.createElement('button')
-            btn.type = 'button'
-            btn.className = 'bg-rose-500 hover:bg-rose-600 text-white px-3 py-1 rounded font-bold'
-            btn.textContent = 'Sync Device'
-            btn.onclick = () => {
-              const restored = { id: p.id, name: p.name }
-              localStorage.setItem('myProfile', JSON.stringify(restored))
-              localStorage.setItem('myProfileSkill', String(p.skill ?? 2))
-              setMyProfile(restored)
-              Swal.close()
-              setActiveTab('home')
-              Toast.fire({ title: `กู้คืนโปรไฟล์ ${p.name} เรียบร้อย` })
-            }
-            row.append(info, btn)
-            syncTableContainer.appendChild(row)
-          })
-        })
-      },
-      showCancelButton: true,
-      confirmButtonText: 'Check In',
-      cancelButtonText: 'ยกเลิก',
-      confirmButtonColor: '#2563eb',
-      preConfirm: async () => {
-        const mode = (document.getElementById('currentMode') as HTMLInputElement).value
-        if (mode === 'sync') {
-          Swal.showValidationMessage('กรุณากดปุ่ม Sync Device ที่รายชื่อของคุณ')
-          return false
-        } else if (mode === 'search') {
-          const id = (document.getElementById('hidId') as HTMLInputElement).value
-          const name = (document.getElementById('hidName') as HTMLInputElement).value
-          const skill = (document.getElementById('hidSkill') as HTMLInputElement).value
-          if (!id) {
-            Swal.showValidationMessage('กรุณาค้นหาและเลือกรายชื่อก่อน หรือไปที่แท็บมาครั้งแรก')
-            return false
-          }
-          return { id, name, skill: Number(skill), isGuest: false }
-        } else {
-          const swGuest = document.getElementById('swGuest') as HTMLInputElement
-          const idVal = (document.getElementById('swID') as HTMLInputElement).value.trim().replace(/^0+/, '')
-          const nameVal = (document.getElementById('swName') as HTMLInputElement).value.trim()
-          const swSkill = document.getElementById('swSkill') as HTMLSelectElement
-          const isGuest = swGuest.checked
-
-          if (!isGuest && !idVal) {
-            Swal.showValidationMessage('กรุณากรอกรหัสพนักงาน หรือเลือกเป็น Guest')
-            return false
-          }
-          if (!nameVal) {
-            Swal.showValidationMessage('กรุณากรอกชื่อเล่น')
-            return false
-          }
-
-          if (!isGuest) {
-            try {
-              const res = await fetch(`/api/player?q=${encodeURIComponent(nameVal)}`)
-              const data = await res.json()
-              const playerList = Array.isArray(data)
-                ? data
-                : data.list || data.data || (data.found ? [data] : [])
-              const isDup = playerList.some(
-                (p: any) => p.name && p.name.toLowerCase() === nameVal.toLowerCase() && p.id !== idVal
-              )
-              if (isDup) {
-                Swal.showValidationMessage('ชื่อนี้มีคนใช้แล้ว กรุณาเพิ่มนามสกุลย่อหรือตัวอักษรเพื่อไม่ให้ซ้ำ')
-                return false
-              }
-            } catch {}
-          }
-          return { id: isGuest ? '' : idVal, name: nameVal, skill: Number(swSkill.value), isGuest }
-        }
-      },
-    }).then(async (r) => {
-      if (!r.isConfirmed || !r.value) return
-
-      setIsGlobalProcessing(true)
-      try {
-        const res = await fetch('/api/checkin', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(r.value),
-        })
-        const data = await res.json().catch(() => ({}))
-        const alreadyActiveErrors = new Set(['ALREADY_WAITING', 'ALREADY_PLAYING', 'ALREADY_PENDING'])
-        if (
-          res.status === 409 &&
-          data?.error &&
-          alreadyActiveErrors.has(String(data.error)) &&
-          (data?.id || r.value.id)
-        ) {
-          const syncedId = String(data?.id || r.value.id)
-          const syncedName = String(r.value.name || syncedId)
-          const syncedProfile = { id: syncedId, name: syncedName }
-          localStorage.setItem('myProfile', JSON.stringify(syncedProfile))
-          localStorage.setItem('myProfileSkill', String(r.value.skill ?? 2))
-          setMyProfile(syncedProfile)
-          setActiveTab('home')
-          await refresh(false, true)
-          Toast.fire({ title: `${data?.message || 'คุณอยู่ในระบบคิวแล้ว'} · ผูกโปรไฟล์ให้เรียบร้อย` })
-          return
-        }
-
-        if (!res.ok || data?.status === 'error' || data?.ok === false) {
-          Toast.fire({ title: data?.message || 'Check In ไม่สำเร็จ' })
-          return
-        }
-
-        const confirmedId = String(data?.id || r.value.id)
-        const confirmedName = String(data?.name || r.value.name)
-        const newProfile = { id: confirmedId, name: confirmedName }
-        localStorage.setItem('myProfile', JSON.stringify(newProfile))
-        localStorage.setItem('myProfileSkill', String(data?.skill ?? r.value.skill))
-        setMyProfile(newProfile)
-        setActiveTab('home')
-        await refresh(false, true)
-
-        const qStatus = data?.queueStatus || data?.status
-        if (qStatus === 'waiting') {
-          Toast.fire({ title: 'Check In และเข้าคิวรอเรียบร้อย!' })
-        } else if (qStatus === 'already_active') {
-          Toast.fire({ title: 'คุณอยู่ในระบบคิวแล้ว ซิงค์โปรไฟล์ให้เรียบร้อย' })
-        } else {
-          Toast.fire({ title: 'Check In เรียบร้อย รอแอดมินอนุมัติเข้าคิว' })
-        }
-      } catch {
-        Toast.fire({ title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ' })
-      } finally {
-        setIsGlobalProcessing(false)
-      }
-    })
+    setIsCheckInModalOpen(true)
   }
 
   const openSignOut = () => {
-    Swal.fire({
-      title: 'ออกจากคิว (Sign Out)',
-      html: `
-        <div class="text-left text-xs mb-2 text-slate-500 font-bold uppercase tracking-wider">ยืนยันชื่อหรือรหัสพนักงานของคุณ:</div>
-        <input id="soSearch" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-rose-500 outline-none" placeholder="รหัสพนักงานหรือชื่อ" value="${myProfile?.id || ''}">
-      `,
-      showCancelButton: true,
-      confirmButtonText: 'ยืนยันออกคิว',
-      cancelButtonText: 'ยกเลิก',
-      confirmButtonColor: '#ef4444',
-      preConfirm: () => {
-        const val = (document.getElementById('soSearch') as HTMLInputElement).value.trim()
-        if (!val) {
-          Swal.showValidationMessage('กรุณาระบุชื่อหรือรหัส')
-          return false
-        }
-        return { id: val }
-      },
-    }).then(async (r) => {
-      if (!r.isConfirmed || !r.value) return
-      setIsGlobalProcessing(true)
-      try {
-        const res = await fetch('/api/checkout', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(r.value),
-        })
-        const data = await res.json().catch(() => ({}))
-        if (!res.ok || data?.ok === false) {
-          Toast.fire({ title: data?.message || 'ออกคิวไม่สำเร็จ' })
-          return
-        }
-        localStorage.removeItem('myProfile')
-        localStorage.removeItem('myProfileSkill')
-        setMyProfile(null)
-        setMyPlayHistory([])
-        prevStatusRef.current = 'idle'
-        await refresh(false, true)
-        Toast.fire({ title: 'ออกจากคิวเรียบร้อย' })
-      } finally {
-        setIsGlobalProcessing(false)
-      }
-    })
+    setIsSignOutModalOpen(true)
   }
 
   const openAddMember = () => {
@@ -2617,11 +2488,22 @@ export default function Home() {
     })
   }
 
+  const myEndLogs = myPlayHistory.filter(
+    (h) =>
+      h.action?.toLowerCase().includes('end') ||
+      h.action?.toLowerCase().includes('finish') ||
+      h.action?.includes('จบ')
+  )
   const myStartLogs = myPlayHistory.filter(
     (h) => h.action?.toLowerCase().includes('start') || h.action?.includes('ลงสนาม')
   )
-  const realPlayCount = myStartLogs.length
-  const realPlayTime = realPlayCount * avgMatchDuration
+  // Daily game count (strictly today)
+  const realPlayCount =
+    myTodayStats?.matchesPlayed ?? myQueueData?.playCount ?? myEndLogs.length
+  const realPlayTime =
+    myTodayStats && myTodayStats.totalMinutes > 0
+      ? myTodayStats.totalMinutes
+      : realPlayCount * avgMatchDuration
 
   const tabProps = {
     state,
@@ -2686,10 +2568,16 @@ export default function Home() {
     toggleAutoMatch,
     toggleAutoApprove,
     toggleEnforcePlayTime,
+    toggleAutoSessionSchedule,
+    toggleCheckoutReminder,
+    sendCheckoutReminderNow,
     toggleGlobalPreviewState,
     myStartLogs,
     realPlayCount,
     realPlayTime,
+    myTodayStats,
+    myLifetimeStats,
+    isLoadingProfileStats,
     playAlertSound,
     addNotification,
     requestNotify,
@@ -3077,18 +2965,28 @@ export default function Home() {
                 <AlertCircle className="w-7 h-7 text-amber-600 dark:text-amber-400" />
               </div>
               <h3 className="text-lg font-extrabold text-slate-900 dark:text-white mb-1.5 tracking-tight">
-                ไม่พบชื่อในระบบคิว
+                เซสชั่นคิววันนี้หลุดหรือถูกเคลียร์แล้ว
               </h3>
-              <p className="text-sm text-slate-600 dark:text-slate-400 mb-6 leading-relaxed">
-                โปรไฟล์ <span className="font-bold text-slate-900 dark:text-white">"{myProfile?.name}"</span>{' '}
-                ไม่อยู่ในคิวหรือในสนามแล้ว กรุณาออกจากระบบเพื่อ Check-in ใหม่
+              <p className="text-sm text-slate-600 dark:text-slate-400 mb-5 leading-relaxed">
+                โปรไฟล์ <span className="font-bold text-slate-900 dark:text-white">&ldquo;{myProfile?.name}&rdquo;</span>{' '}
+                ยังไม่อยู่ในคิววันนี้ คุณต้องการ Check In กลับเข้าคิวด้วยข้อมูลเดิมทันทีหรือไม่?
               </p>
-              <button
-                onClick={handleForceSignOut}
-                className="w-full py-3 px-4 bg-amber-500 hover:bg-amber-600 active:scale-95 text-white font-bold rounded-xl transition shadow-sm flex justify-center items-center gap-2 text-sm"
-              >
-                ออกจากระบบและ Check-in ใหม่
-              </button>
+              <div className="w-full space-y-2">
+                <button
+                  onClick={handleQuickReCheckIn}
+                  disabled={isReCheckingIn}
+                  className="w-full py-3 px-4 bg-gradient-to-r from-blue-600 to-sky-500 hover:brightness-110 disabled:opacity-60 active:scale-95 text-white font-extrabold rounded-xl transition shadow-sm flex justify-center items-center gap-2 text-sm"
+                >
+                  {isReCheckingIn ? 'กำลัง Check In กลับเข้าคิว...' : `Check In กลับเข้าคิว (${myProfile?.name})`}
+                </button>
+                <button
+                  onClick={handleForceSignOut}
+                  disabled={isReCheckingIn}
+                  className="w-full py-2.5 px-4 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 font-bold rounded-xl transition flex justify-center items-center gap-2 text-xs"
+                >
+                  ออกจากโปรไฟล์นี้ / เปลี่ยนชื่อ
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -3142,6 +3040,39 @@ export default function Home() {
 
   return (
     <>
+      <SmartCheckInModal
+        isOpen={isCheckInModalOpen}
+        onClose={() => setIsCheckInModalOpen(false)}
+        state={state}
+        onSyncProfile={(player, msg) => {
+          saveProfileSession({ id: player.id, name: player.name }, player.skill)
+          syncExistingPushSubscription(player.id)
+          setActiveTab('home')
+          Toast.fire({ title: msg || `ซิงค์โปรไฟล์ ${player.name} เรียบร้อย` })
+        }}
+        onCheckInSuccess={async (player, msg) => {
+          saveProfileSession({ id: player.id, name: player.name }, player.skill)
+          syncExistingPushSubscription(player.id)
+          setActiveTab('home')
+          await refresh(false, true)
+          Toast.fire({ title: msg })
+        }}
+      />
+
+      <SmartSignOutModal
+        isOpen={isSignOutModalOpen}
+        onClose={() => setIsSignOutModalOpen(false)}
+        state={state}
+        myProfile={myProfile}
+        onSignedOut={async (signedOutId, signedOutName) => {
+          if (myProfile && String(myProfile.id) === String(signedOutId)) {
+            clearProfileSession(true)
+          }
+          await refresh(false, true)
+          Toast.fire({ title: `นำ ${signedOutName} ออกจากคิวเรียบร้อย` })
+        }}
+      />
+
       <MoodPickerModal
         isOpen={isMoodPickerOpen}
         onClose={() => setIsMoodPickerOpen(false)}

@@ -6,9 +6,10 @@ import {
   verifyAdminPin,
 } from '@/lib/adminAuth';
 import { runServerAutoMatch } from '@/lib/autoMatch';
+import { parseManualStartedCourts, runSessionAutomationTick } from '@/lib/sessionScheduler';
 import { invalidateStateCache } from '@/lib/stateCache';
 import { requireSupabaseAdmin } from '@/lib/supabaseClient';
-import { isValidHHMM } from '@/lib/time';
+import { getSessionWindowBounds, isValidHHMM } from '@/lib/time';
 import { VALID_MATCH_MODES } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -25,6 +26,8 @@ const ALLOWED_CONFIG_KEYS = new Set<string>([
   'MatchMode',
   'AutoApprove',
   'EnforcePlayTime',
+  'AutoSessionSchedule',
+  'CheckoutReminderEnabled',
 ]);
 
 const BOOLEAN_KEYS = new Set<string>([
@@ -33,6 +36,8 @@ const BOOLEAN_KEYS = new Set<string>([
   'EnableNotify',
   'AutoApprove',
   'EnforcePlayTime',
+  'AutoSessionSchedule',
+  'CheckoutReminderEnabled',
 ]);
 
 export async function POST(req: Request) {
@@ -61,6 +66,23 @@ export async function POST(req: Request) {
     if (action === 'logout') {
       const res = NextResponse.json({ ok: true });
       return clearAdminCookie(res);
+    }
+
+    if (action === 'send_checkout_reminder') {
+      const unauthorized = await requireAdmin(req);
+      if (unauthorized) return unauthorized;
+
+      const tick = await runSessionAutomationTick({ bypassThrottle: true, forceReminder: true });
+      invalidateStateCache();
+
+      return NextResponse.json({
+        ok: true,
+        sent: tick.reminderSent,
+        summary: tick.reminderSummary ?? { total: 0, sent: 0, failed: 0, deleted: 0 },
+        message: tick.reminderSent
+          ? `ส่งแจ้งเตือนอย่าลืมออกคิวแล้ว (${tick.reminderSummary?.sent ?? 0} อุปกรณ์)`
+          : 'ไม่มีผู้เล่นรอคิว หรือการแจ้งเตือนถูกปิดอยู่',
+      });
     }
 
     if (action === 'set') {
@@ -123,6 +145,49 @@ export async function POST(req: Request) {
           { ok: false, error: error.message, message: 'บันทึกการตั้งค่าไม่สำเร็จ' },
           { status: 500 }
         );
+      }
+
+      // If PlayStartTime changed while courts are currently staged in the future, re-align them
+      if (key === 'PlayStartTime') {
+        try {
+          const [cfgRes, courtsRes] = await Promise.all([
+            s
+              .from('system_config')
+              .select('key, value')
+              .in('key', ['PlayEndTime', 'AutoSessionSchedule', 'ManualStartedCourts']),
+            s.from('active_courts').select('court, start_time'),
+          ]);
+          const cfgMap = new Map<string, string>();
+          for (const row of cfgRes.data || []) {
+            cfgMap.set(String(row.key), String(row.value ?? ''));
+          }
+          if (cfgMap.get('AutoSessionSchedule') !== 'false') {
+            const now = new Date();
+            const bounds = getSessionWindowBounds(
+              normalizedValue,
+              cfgMap.get('PlayEndTime') || '22:30',
+              now
+            );
+            const manualStarted = parseManualStartedCourts(cfgMap.get('ManualStartedCourts'));
+            if (bounds.valid) {
+              for (const c of courtsRes.data || []) {
+                const cname = String(c.court || '').trim();
+                if (!cname || manualStarted[cname] === bounds.sessionDate) continue;
+                const cStartMs = new Date(String(c.start_time || 0)).getTime();
+                if (cStartMs > now.getTime()) {
+                  await s
+                    .from('active_courts')
+                    .update({
+                      start_time: bounds.isBeforeStart ? bounds.sessionStartIso : now.toISOString(),
+                    })
+                    .eq('court', cname);
+                }
+              }
+            }
+          }
+        } catch (syncErr) {
+          console.error('[/api/config] Sync staged courts warning:', syncErr);
+        }
       }
 
       invalidateStateCache();

@@ -66,27 +66,27 @@ const SKILL_THEMES: Record<number, SkillTheme> = {
       'bg-blue-500/15 dark:bg-blue-400/20 text-blue-800 dark:text-blue-200 border border-blue-300/60 dark:border-blue-400/40',
     aura: 'from-blue-500/20 via-sky-400/10 to-transparent',
   },
-  // Lv 4: Apple Deep Iris / Indigo
+  // Lv 4: Apple Crimson Red (Red = Lv 4 as requested)
   4: {
     avatar:
-      'bg-gradient-to-br from-indigo-500 via-violet-600 to-purple-600 text-white border border-white/40 shadow-[0_4px_14px_-3px_rgba(99,102,241,0.55),inset_0_1px_0_rgba(255,255,255,0.45)]',
+      'bg-gradient-to-br from-red-500 via-rose-500 to-red-600 text-white border border-white/40 shadow-[0_4px_16px_-3px_rgba(220,38,38,0.55),inset_0_1px_0_rgba(255,255,255,0.45)]',
     pill:
-      'bg-gradient-to-b from-indigo-50/95 to-violet-100/75 dark:from-indigo-900/70 dark:to-slate-900/90 text-indigo-950 dark:text-indigo-50 border border-indigo-300/90 dark:border-indigo-400/45 shadow-[0_3px_12px_-3px_rgba(99,102,241,0.24),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_5px_18px_-4px_rgba(129,140,248,0.38),inset_0_1px_0_rgba(165,180,252,0.18)]',
-    dot: 'bg-gradient-to-br from-indigo-400 to-violet-600 shadow-[0_0_9px_rgba(129,140,248,0.95)]',
+      'bg-gradient-to-b from-red-50/95 to-rose-100/80 dark:from-red-900/70 dark:to-slate-900/90 text-red-950 dark:text-red-50 border border-red-300/90 dark:border-red-400/50 shadow-[0_3px_14px_-3px_rgba(220,38,38,0.24),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_5px_18px_-4px_rgba(239,68,68,0.4),inset_0_1px_0_rgba(252,165,165,0.2)]',
+    dot: 'bg-gradient-to-br from-red-400 to-red-600 shadow-[0_0_10px_rgba(239,68,68,0.95)]',
     lvBadge:
-      'bg-indigo-500/15 dark:bg-indigo-400/20 text-indigo-800 dark:text-indigo-200 border border-indigo-300/60 dark:border-indigo-400/40',
-    aura: 'from-indigo-400/20 via-violet-400/10 to-transparent',
+      'bg-red-500/15 dark:bg-red-500/25 text-red-800 dark:text-red-200 border border-red-300/70 dark:border-red-400/45',
+    aura: 'from-red-400/20 via-rose-400/10 to-transparent',
   },
-  // Lv 5: Shuttlecock Ribbon Crimson (Pro / Boss tier accent matching app icon)
+  // Lv 5: Apple Royal Purple (Purple = Lv 5 as requested)
   5: {
     avatar:
-      'bg-gradient-to-br from-rose-500 via-red-500 to-rose-600 text-white border border-white/40 shadow-[0_4px_16px_-3px_rgba(225,29,72,0.55),inset_0_1px_0_rgba(255,255,255,0.45)]',
+      'bg-gradient-to-br from-purple-500 via-violet-600 to-fuchsia-600 text-white border border-white/40 shadow-[0_4px_16px_-3px_rgba(147,51,234,0.55),inset_0_1px_0_rgba(255,255,255,0.45)]',
     pill:
-      'bg-gradient-to-b from-rose-50/95 to-orange-100/70 dark:from-rose-900/65 dark:to-slate-900/90 text-rose-950 dark:text-rose-50 border border-rose-300/90 dark:border-rose-400/45 shadow-[0_3px_14px_-3px_rgba(225,29,72,0.24),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_5px_18px_-4px_rgba(244,63,94,0.38),inset_0_1px_0_rgba(253,164,175,0.18)]',
-    dot: 'bg-gradient-to-br from-rose-400 to-red-600 shadow-[0_0_10px_rgba(244,63,94,0.95)]',
+      'bg-gradient-to-b from-purple-50/95 to-fuchsia-100/75 dark:from-purple-900/75 dark:to-slate-900/90 text-purple-950 dark:text-purple-50 border border-purple-300/90 dark:border-purple-400/50 shadow-[0_3px_14px_-3px_rgba(147,51,234,0.25),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_5px_18px_-4px_rgba(168,85,247,0.42),inset_0_1px_0_rgba(216,180,254,0.2)]',
+    dot: 'bg-gradient-to-br from-purple-400 to-fuchsia-600 shadow-[0_0_10px_rgba(168,85,247,0.95)]',
     lvBadge:
-      'bg-rose-500/15 dark:bg-rose-400/20 text-rose-800 dark:text-rose-200 border border-rose-300/60 dark:border-rose-400/40',
-    aura: 'from-rose-400/20 via-blue-400/10 to-transparent',
+      'bg-purple-500/15 dark:bg-purple-500/25 text-purple-800 dark:text-purple-200 border border-purple-300/70 dark:border-purple-400/45',
+    aura: 'from-purple-400/22 via-fuchsia-400/10 to-transparent',
   },
 };
 

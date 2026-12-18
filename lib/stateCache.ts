@@ -1,5 +1,6 @@
+import { runSessionAutomationTick } from '@/lib/sessionScheduler';
 import { requireSupabaseAdmin } from '@/lib/supabaseClient';
-import { getBangkokDayRange, isWithinPlayWindow } from '@/lib/time';
+import { getBangkokDayRange, getSessionWindowBounds, isWithinPlayWindow } from '@/lib/time';
 import {
   normalizeMatchMode,
   type AppState,
@@ -27,10 +28,16 @@ export function invalidateStateCache(): void {
   inFlightPromise = null;
 }
 
-export function mapWaitingRow(row: Record<string, unknown>): WaitingPlayer {
+export function mapWaitingRow(
+  row: Record<string, unknown>,
+  todayPlayCountOverride?: number
+): WaitingPlayer {
   const rawName = String(row.name ?? '');
   const isPaused = Boolean(row.is_paused) || rawName.includes('(พัก)');
-  const playCount = Number(row.play_count ?? 0);
+  const playCount =
+    todayPlayCountOverride !== undefined
+      ? Math.max(0, todayPlayCountOverride)
+      : Math.max(0, Number(row.play_count ?? 0) || 0);
   const ts = String(row.ts ?? row.timestamp ?? new Date().toISOString());
 
   return {
@@ -47,7 +54,9 @@ export function mapWaitingRow(row: Record<string, unknown>): WaitingPlayer {
   };
 }
 
-export function mapPlayingRow(row: Record<string, unknown>): PlayingMatch {
+export function mapPlayingRow(row: Record<string, unknown>, nowMs: number = Date.now()): PlayingMatch {
+  const startTime = String(row.start_time ?? new Date().toISOString());
+  const startMs = new Date(startTime).getTime();
   return {
     court: String(row.court ?? ''),
     p1Id: String(row.p1_id ?? ''),
@@ -62,7 +71,8 @@ export function mapPlayingRow(row: Record<string, unknown>): PlayingMatch {
     p4Id: String(row.p4_id ?? ''),
     p4Name: String(row.p4_name ?? ''),
     p4Skill: Number(row.p4_skill ?? 0),
-    startTime: String(row.start_time ?? new Date().toISOString()),
+    startTime,
+    isWaitingForStart: Number.isFinite(startMs) && startMs > nowMs,
   };
 }
 
@@ -75,6 +85,32 @@ export type MatchLogMini = {
   duration?: number | null;
   ts?: string | null;
 };
+
+/**
+ * Counts completed games TODAY per player strictly from today's match_logs (`End Match` / จบแมตช์).
+ */
+export function isTimestampInSessionDay(
+  ts: string | undefined | null,
+  sessionDayStartMs: number
+): boolean {
+  if (!ts) return false;
+  const ms = new Date(ts).getTime();
+  if (!Number.isFinite(ms)) return false;
+  return ms >= sessionDayStartMs;
+}
+
+export function buildTodayPlayCountMap(logs: MatchLogMini[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const log of logs) {
+    const pid = String(log.player_id ?? '').trim();
+    if (!pid) continue;
+    const action = String(log.action ?? '').toLowerCase();
+    if (action.includes('end') || action.includes('finish') || action.includes('จบ')) {
+      counts.set(pid, (counts.get(pid) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
 
 /**
  * Reconstructs today's MatchHistory[] from match_logs rows grouped by match_group UUID.
@@ -169,7 +205,7 @@ export async function resolveNextWarmupPlayers(
   fallback: Array<{ id: string; name: string }> = []
 ): Promise<Array<{ id: string; name: string }>> {
   try {
-    const fresh = await fetchFreshPublicState();
+    const fresh = await fetchFreshPublicState({ skipAutomationTick: true });
     const firstEligible = fresh.previewQueue.find((m) => {
       const ps = [m.teams[0][0], m.teams[0][1], m.teams[1][0], m.teams[1][1]];
       return ps.every((p) => Boolean(p?.id) && !p.isPaused);
@@ -184,9 +220,19 @@ export async function resolveNextWarmupPlayers(
   return fallback;
 }
 
-export async function fetchFreshPublicState(): Promise<PublicAppState> {
+export async function fetchFreshPublicState(options?: {
+  skipAutomationTick?: boolean;
+}): Promise<PublicAppState> {
+  if (!options?.skipAutomationTick) {
+    try {
+      await runSessionAutomationTick();
+    } catch (tickErr) {
+      console.error('[stateCache] runSessionAutomationTick warning:', tickErr);
+    }
+  }
+
   const s = requireSupabaseAdmin();
-  const { startIso: todayStartIso } = getBangkokDayRange();
+  const { startIso: todayStartIso, endIso: todayEndIso } = getBangkokDayRange();
 
   const [configRes, waitingRes, pendingRes, playingRes, manualRes, logsRes] = await Promise.all([
     s.from('system_config').select('key, value'),
@@ -210,8 +256,9 @@ export async function fetchFreshPublicState(): Promise<PublicAppState> {
       .from('match_logs')
       .select('id, action, court, player_id, match_group, duration, ts')
       .gte('ts', todayStartIso)
+      .lte('ts', todayEndIso)
       .order('ts', { ascending: false })
-      .limit(600),
+      .limit(3000),
   ]);
 
   if (configRes.error) throw configRes.error;
@@ -238,8 +285,14 @@ export async function fetchFreshPublicState(): Promise<PublicAppState> {
   const playEndTime = getConfig('PlayEndTime') || '22:30';
   const matchMode = normalizeMatchMode(getConfig('MatchMode'));
   const enforcePlayTime = getConfig('EnforcePlayTime') === 'true';
+  const autoSessionSchedule = getConfig('AutoSessionSchedule') !== 'false';
+  const checkoutReminderEnabled = getConfig('CheckoutReminderEnabled') === 'true';
+  const checkoutReminderLastSentAt = getConfig('CheckoutReminderLastSentAt') || null;
+  const lastAutoEndAt = getConfig('LastAutoEndAt') || null;
 
   const now = new Date();
+  const nowMs = now.getTime();
+  const bounds = getSessionWindowBounds(playStartTime, playEndTime, now);
   const isWithinPlayTime = isWithinPlayWindow(playStartTime, playEndTime, now);
 
   const logs = (logsRes.data || []) as MatchLogMini[];
@@ -253,7 +306,12 @@ export async function fetchFreshPublicState(): Promise<PublicAppState> {
     avgMatchDuration = Math.max(5, Math.min(45, Math.round(sum / durations.length)));
   }
 
-  const playing = (playingRes.data || []).map((r) => mapPlayingRow(r as Record<string, unknown>));
+  // Strictly count today's completed games per player from today's match_logs
+  const todayPlayCounts = buildTodayPlayCountMap(logs);
+
+  const playing = (playingRes.data || []).map((r) =>
+    mapPlayingRow(r as Record<string, unknown>, nowMs)
+  );
   const activePlayerIds = new Set<string>();
   for (const m of playing) {
     if (m.p1Id) activePlayerIds.add(m.p1Id);
@@ -263,13 +321,42 @@ export async function fetchFreshPublicState(): Promise<PublicAppState> {
   }
 
   const waiting = (waitingRes.data || [])
-    .map((r) => mapWaitingRow(r as Record<string, unknown>))
+    .map((r) => {
+      const rec = r as Record<string, unknown>;
+      const pid = String(rec.id ?? '');
+      return mapWaitingRow(rec, todayPlayCounts.get(pid) ?? 0);
+    })
     .filter((p) => Boolean(p.id) && !activePlayerIds.has(p.id));
-  const pending = (pendingRes.data || []).map((r) => mapWaitingRow(r as Record<string, unknown>));
+
+  const pending = (pendingRes.data || []).map((r) => {
+    const rec = r as Record<string, unknown>;
+    const pid = String(rec.id ?? '');
+    return mapWaitingRow(rec, todayPlayCounts.get(pid) ?? 0);
+  });
+
   const manualRows = (manualRes.data || []) as ManualPreviewRow[];
 
+  const sessionDayStartIso = bounds.valid
+    ? getBangkokDayRange(bounds.sessionDate).startIso
+    : todayStartIso;
+  const sessionDayStartMs = new Date(sessionDayStartIso).getTime();
+
+  // Matchmaking strictly counts only queue entries from the current session day (today in Bangkok time)
+  const todayWaitingForMatch = waiting.filter((p) =>
+    isTimestampInSessionDay(p.ts || p.timestamp, sessionDayStartMs)
+  );
+  const todayManualRows = manualRows.filter(
+    (r) => !r.created_at || isTimestampInSessionDay(r.created_at, sessionDayStartMs)
+  );
+
   const todayHistory = buildTodayHistoryFromLogs(logs);
-  const previewQueue = generatePreviewQueue(waiting, manualRows, matchMode, todayHistory, now);
+  const previewQueue = generatePreviewQueue(
+    todayWaitingForMatch,
+    todayManualRows,
+    matchMode,
+    todayHistory,
+    now
+  );
   const manualPreviews = previewQueue.filter((m) => m.isManual);
 
   const presentPlayerIds = new Set<string>(activePlayerIds);
@@ -296,9 +383,17 @@ export async function fetchFreshPublicState(): Promise<PublicAppState> {
     enableNotify: getConfig('EnableNotify') !== 'false',
     autoApprove: getConfig('AutoApprove') === 'true',
     enforcePlayTime,
+    autoSessionSchedule,
+    checkoutReminderEnabled,
+    checkoutReminderLastSentAt,
+    lastAutoEndAt,
     isWithinPlayTime,
+    isBeforePlayStart: bounds.valid && bounds.isBeforeStart,
+    isAfterPlayEnd: bounds.valid && bounds.isAfterEnd,
     playStartTime,
     playEndTime,
+    sessionStartIso: bounds.valid ? bounds.sessionStartIso : null,
+    sessionEndIso: bounds.valid ? bounds.sessionEndIso : null,
     matchMode,
     courtCount: effectiveCourtNames.length,
     avgMatchDuration,

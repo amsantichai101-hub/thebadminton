@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/adminAuth';
+import { markCourtManualStarted } from '@/lib/sessionScheduler';
 import { invalidateStateCache } from '@/lib/stateCache';
 import { requireSupabaseAdmin } from '@/lib/supabaseClient';
+import { getSessionWindowBounds } from '@/lib/time';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -22,11 +24,20 @@ export async function POST(req: Request) {
     }
 
     const s = requireSupabaseAdmin();
-    const { data, error } = await s
-      .from('active_courts')
-      .update({ start_time: new Date().toISOString() })
-      .eq('court', court)
-      .select('court, start_time');
+    const now = new Date();
+    const nowIso = now.toISOString();
+
+    const [{ data, error }, cfgRes] = await Promise.all([
+      s
+        .from('active_courts')
+        .update({ start_time: nowIso })
+        .eq('court', court)
+        .select('court, start_time'),
+      s
+        .from('system_config')
+        .select('key, value')
+        .in('key', ['PlayStartTime', 'PlayEndTime']),
+    ]);
 
     if (error) {
       return NextResponse.json(
@@ -46,6 +57,18 @@ export async function POST(req: Request) {
         { status: 404 }
       );
     }
+
+    // Record manual start override so scheduled start normalization does not push it back
+    const cfgMap = new Map<string, string>();
+    for (const row of cfgRes.data || []) {
+      cfgMap.set(String(row.key), String(row.value ?? ''));
+    }
+    const bounds = getSessionWindowBounds(
+      cfgMap.get('PlayStartTime') || '20:00',
+      cfgMap.get('PlayEndTime') || '22:30',
+      now
+    );
+    await markCourtManualStarted(court, bounds.sessionDate).catch(() => null);
 
     invalidateStateCache();
     return NextResponse.json({

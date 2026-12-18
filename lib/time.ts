@@ -99,6 +99,103 @@ export function isValidHHMM(value: string): boolean {
   return HHMM_RE.test(String(value || '').trim());
 }
 
+function addDaysToDateStr(dateStr: string, deltaDays: number): string {
+  const base = new Date(`${dateStr}T12:00:00.000+07:00`);
+  base.setUTCDate(base.getUTCDate() + deltaDays);
+  return getBangkokDateStr(base);
+}
+
+function buildBangkokDate(dateStr: string, hhmm: string): Date {
+  return new Date(`${dateStr}T${hhmm.trim()}:00.000+07:00`);
+}
+
+export type SessionWindowBounds = {
+  valid: boolean;
+  sessionDate: string;
+  sessionStart: Date;
+  sessionEnd: Date;
+  sessionStartIso: string;
+  sessionEndIso: string;
+  isBeforeStart: boolean;
+  isWithinSession: boolean;
+  isAfterEnd: boolean;
+};
+
+/**
+ * Computes exact UTC timestamps for the current Bangkok session window [startHHMM, endHHMM].
+ * Supports both normal same-day windows (e.g. 20:00 - 22:00) and overnight windows (e.g. 21:00 - 01:30).
+ */
+export function getSessionWindowBounds(
+  startHHMM: string,
+  endHHMM: string,
+  now: Date = new Date()
+): SessionWindowBounds {
+  const startMin = parseHHMM(startHHMM);
+  const endMin = parseHHMM(endHHMM);
+  const todayStr = getBangkokDateStr(now);
+
+  if (startMin === null || endMin === null || startMin === endMin) {
+    const fallbackStart = new Date(`${todayStr}T00:00:00.000+07:00`);
+    const fallbackEnd = new Date(`${todayStr}T23:59:59.999+07:00`);
+    return {
+      valid: false,
+      sessionDate: todayStr,
+      sessionStart: fallbackStart,
+      sessionEnd: fallbackEnd,
+      sessionStartIso: fallbackStart.toISOString(),
+      sessionEndIso: fallbackEnd.toISOString(),
+      isBeforeStart: false,
+      isWithinSession: true,
+      isAfterEnd: false,
+    };
+  }
+
+  const parts = bangkokTimeFormatter.formatToParts(now);
+  const rawHour = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+  const hour = rawHour === 24 ? 0 : rawHour;
+  const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+  const curMin = hour * 60 + minute;
+
+  let sessionStart: Date;
+  let sessionEnd: Date;
+  let sessionDate = todayStr;
+
+  if (startMin < endMin) {
+    // Same-day window, e.g. 20:00 -> 22:00
+    sessionStart = buildBangkokDate(todayStr, startHHMM);
+    sessionEnd = buildBangkokDate(todayStr, endHHMM);
+  } else {
+    // Overnight window, e.g. 21:00 -> 01:30
+    // If current time is still within 4 hours after overnight end (or before end), anchor to yesterday's start
+    const postEndGraceMin = Math.min(startMin - 60, endMin + 240);
+    if (curMin <= postEndGraceMin) {
+      sessionDate = addDaysToDateStr(todayStr, -1);
+      sessionStart = buildBangkokDate(sessionDate, startHHMM);
+      sessionEnd = buildBangkokDate(todayStr, endHHMM);
+    } else {
+      sessionDate = todayStr;
+      sessionStart = buildBangkokDate(todayStr, startHHMM);
+      sessionEnd = buildBangkokDate(addDaysToDateStr(todayStr, 1), endHHMM);
+    }
+  }
+
+  const nowMs = now.getTime();
+  const startMs = sessionStart.getTime();
+  const endMs = sessionEnd.getTime();
+
+  return {
+    valid: true,
+    sessionDate,
+    sessionStart,
+    sessionEnd,
+    sessionStartIso: sessionStart.toISOString(),
+    sessionEndIso: sessionEnd.toISOString(),
+    isBeforeStart: nowMs < startMs,
+    isWithinSession: nowMs >= startMs && nowMs < endMs,
+    isAfterEnd: nowMs >= endMs,
+  };
+}
+
 /**
  * Checks whether `now` falls within [startHHMM, endHHMM] in Asia/Bangkok timezone.
  * Supports overnight windows (e.g. 22:00 - 02:00).

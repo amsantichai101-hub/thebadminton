@@ -43,6 +43,17 @@ const SKILL_LEGEND = [
   { lv: 5, label: 'Lv5' },
 ];
 
+const MATCH_MODE_BADGE: Record<string, string> = {
+  smart: 'Smart',
+  balanced: 'Balanced',
+  'fair-play': 'Fair Play',
+  'similar-skill': 'Similar',
+  'skill-gap': 'Skill Gap',
+  remix: 'Remix',
+  random: 'Random',
+  manual: 'Manual',
+};
+
 export default function HomeTab(props: any) {
   const {
     activeTab,
@@ -62,6 +73,7 @@ export default function HomeTab(props: any) {
     getSkillName,
     enableNotify,
     toggleEnableNotify,
+    toggleCheckoutReminder,
     swapSource,
     setSwapSource,
     executePlayerSwap,
@@ -98,7 +110,7 @@ export default function HomeTab(props: any) {
       setNotifyPerm(Notification.permission);
     }
 
-    const ticker = setInterval(() => setNowMs(Date.now()), 30000);
+    const ticker = setInterval(() => setNowMs(Date.now()), 10000);
     return () => clearInterval(ticker);
   }, []);
 
@@ -203,6 +215,21 @@ export default function HomeTab(props: any) {
                 ปิดรับคิวนอกเวลา
               </span>
             )}
+            {state?.autoSessionSchedule && state?.isBeforePlayStart && (
+              <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-400/35">
+                เริ่มนับเวลา {playStartTime || '20:00'} น.
+              </span>
+            )}
+            {state?.autoSessionSchedule && state?.isAfterPlayEnd && (
+              <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-500/15 text-slate-700 dark:text-slate-300 border border-slate-400/35">
+                หมดเวลาตีแล้ว
+              </span>
+            )}
+            {state?.matchMode && (
+              <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white dark:bg-white/[0.08] text-slate-700 dark:text-slate-200 border border-blue-200/70 dark:border-white/[0.12]">
+                {MATCH_MODE_BADGE[state.matchMode] || state.matchMode}
+              </span>
+            )}
             {state?.autoMatch && (
               <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-blue-600/12 text-blue-700 dark:text-sky-300 border border-blue-400/35">
                 <Sparkles className="w-2.5 h-2.5" />
@@ -272,10 +299,17 @@ export default function HomeTab(props: any) {
                   </div>
                   <div className="mt-1 text-xs font-semibold">
                     {myActiveCourt ? (
-                      <span className="inline-flex items-center gap-1.5 text-blue-700 dark:text-sky-300">
-                        <span className="w-2 h-2 rounded-full bg-blue-600 dark:bg-sky-400 animate-pulse" />
-                        กำลังลงสนาม · {myActiveCourt.court}
-                      </span>
+                      new Date(myActiveCourt.startTime).getTime() > nowMs ? (
+                        <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-300">
+                          <Clock className="w-3.5 h-3.5" />
+                          ลงคอร์ท {myActiveCourt.court} แล้ว · เริ่มนับเวลา {playStartTime || '20:00'} น.
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-blue-700 dark:text-sky-300">
+                          <span className="w-2 h-2 rounded-full bg-blue-600 dark:bg-sky-400 animate-pulse" />
+                          กำลังลงสนาม · {myActiveCourt.court}
+                        </span>
+                      )
                     ) : myPending ? (
                       <span className="text-amber-600 dark:text-amber-300">
                         รออนุมัติเข้าคิวจากแอดมิน
@@ -314,18 +348,30 @@ export default function HomeTab(props: any) {
                     : 'Check In เพื่อเข้าคิวแบดและรับแจ้งเตือนเมื่อถึงรอบของคุณ'}
                 </p>
               </div>
-              <button
-                onClick={openCheckIn}
-                disabled={isPlayTimeClosed && !admin}
-                className={`shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl text-xs font-extrabold active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
-                  isPlayTimeClosed && !admin
-                    ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-not-allowed'
-                    : 'bg-gradient-to-r from-blue-600 via-blue-600 to-sky-500 hover:brightness-110 text-white shadow-[0_8px_20px_-6px_rgba(37,99,235,0.6),inset_0_1px_0_rgba(255,255,255,0.35)]'
-                }`}
-              >
-                <LogIn className="w-4 h-4" />
-                <span>Check In</span>
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {((state?.waiting || []).length > 0 || (state?.pending || []).length > 0) && (
+                  <button
+                    onClick={openSignOut}
+                    title="ออกคิวด้วยชื่อหรือรหัส"
+                    className="inline-flex items-center gap-1 px-3 py-2.5 rounded-2xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 text-xs font-bold border border-rose-200/80 dark:border-rose-400/30 transition active:scale-95"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">ออกคิว</span>
+                  </button>
+                )}
+                <button
+                  onClick={openCheckIn}
+                  disabled={isPlayTimeClosed && !admin}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl text-xs font-extrabold active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+                    isPlayTimeClosed && !admin
+                      ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-not-allowed'
+                      : 'bg-gradient-to-r from-blue-600 via-blue-600 to-sky-500 hover:brightness-110 text-white shadow-[0_8px_20px_-6px_rgba(37,99,235,0.6),inset_0_1px_0_rgba(255,255,255,0.35)]'
+                  }`}
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>Check In</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -392,16 +438,21 @@ export default function HomeTab(props: any) {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {(state?.courtNames || []).map((cn: string) => {
               const m = (state?.playing || []).find((p: any) => p.court === cn);
-              const elapsedMs = m ? Math.max(0, nowMs - new Date(m.startTime).getTime()) : 0;
-              const min = m ? Math.max(0, Math.ceil(elapsedMs / 60000)) : 0;
-              const started = m ? elapsedMs / 60000 > 1 : false;
+              const startMs = m ? new Date(m.startTime).getTime() : 0;
+              const isWaitingForStart = Boolean(m && Number.isFinite(startMs) && startMs > nowMs);
+              const waitToStartMin = isWaitingForStart
+                ? Math.max(1, Math.ceil((startMs - nowMs) / 60000))
+                : 0;
+              const elapsedMs = m && !isWaitingForStart ? Math.max(0, nowMs - startMs) : 0;
+              const min = m && !isWaitingForStart ? Math.max(1, Math.ceil(elapsedMs / 60000)) : 0;
+              const started = m && !isWaitingForStart ? elapsedMs / 60000 > 1 : false;
 
               const isClearing = localClearing.includes(cn);
               const isIncoming = (loadingCourts || []).includes(cn);
               const isLoadingState = isClearing || isIncoming;
 
-              const progressPercent = Math.min((min / avgMatchDuration) * 100, 100);
-              const isOvertime = min >= avgMatchDuration;
+              const progressPercent = isWaitingForStart ? 0 : Math.min((min / avgMatchDuration) * 100, 100);
+              const isOvertime = !isWaitingForStart && min >= avgMatchDuration;
 
               const renderPlayerTile = (id: string, name: string, skill: number) => {
                 const isMe = id === myProfile?.id;
@@ -468,7 +519,13 @@ export default function HomeTab(props: any) {
                         }`}
                       >
                         {m && !isLoadingState ? (
-                          <span className="w-2 h-2 rounded-full bg-blue-600 dark:bg-sky-400 animate-pulse" />
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              isWaitingForStart
+                                ? 'bg-amber-500'
+                                : 'bg-blue-600 dark:bg-sky-400 animate-pulse'
+                            }`}
+                          />
                         ) : (
                           <MapPin className="w-3 h-3 text-blue-500/80 dark:text-sky-400/80" />
                         )}
@@ -477,16 +534,23 @@ export default function HomeTab(props: any) {
                     </div>
 
                     {m && !isLoadingState ? (
-                      <div
-                        className={`inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-full tabular-nums border ${
-                          isOvertime
-                            ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-400/40'
-                            : 'bg-white dark:bg-white/[0.07] text-slate-700 dark:text-slate-200 border-blue-100 dark:border-white/[0.1]'
-                        }`}
-                      >
-                        <Clock className="w-3.5 h-3.5" />
-                        <span>{min} นาที</span>
-                      </div>
+                      isWaitingForStart ? (
+                        <div className="inline-flex items-center gap-1 text-[11px] font-extrabold px-2.5 py-1 rounded-full tabular-nums border bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 border-amber-300/80 dark:border-amber-400/40">
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>รอเริ่ม {playStartTime || '20:00'} น. (อีก {waitToStartMin} น.)</span>
+                        </div>
+                      ) : (
+                        <div
+                          className={`inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-full tabular-nums border ${
+                            isOvertime
+                              ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-400/40'
+                              : 'bg-white dark:bg-white/[0.07] text-slate-700 dark:text-slate-200 border-blue-100 dark:border-white/[0.1]'
+                          }`}
+                        >
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>{min} นาที</span>
+                        </div>
+                      )
                     ) : !isLoadingState ? (
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-600/85 dark:text-sky-300/85">
                         <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
@@ -562,7 +626,11 @@ export default function HomeTab(props: any) {
                                     : 'bg-white hover:bg-blue-50 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-slate-100 border-blue-200/80 dark:border-white/[0.1]'
                                 }`}
                               >
-                                {loadingId === `start-${cn}` ? 'รอ...' : 'เริ่มจับเวลา'}
+                                {loadingId === `start-${cn}`
+                                  ? 'รอ...'
+                                  : isWaitingForStart
+                                    ? 'เริ่มตีก่อนเวลา'
+                                    : 'เริ่มจับเวลา'}
                               </button>
                             )}
                             <button
@@ -703,6 +771,11 @@ export default function HomeTab(props: any) {
                     </span>
 
                     <div className="flex items-center gap-1.5">
+                      {m.qualityTag && !m.isDuplicate && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-600/10 text-blue-700 dark:bg-blue-500/20 dark:text-sky-300 border border-blue-300/60 dark:border-blue-400/30">
+                          {m.qualityTag}
+                        </span>
+                      )}
                       {hasMeInMatch && (
                         <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950">
                           รอบของคุณ
@@ -905,20 +978,40 @@ export default function HomeTab(props: any) {
             <h3 className="font-extrabold text-sm text-slate-900 dark:text-white mb-3 flex items-center gap-2">
               <Settings className="w-4 h-4 text-blue-600 dark:text-sky-400" /> ตั้งค่าด่วนสำหรับแอดมิน
             </h3>
-            <div className="flex items-center justify-between bg-blue-50/60 dark:bg-white/[0.04] px-4 py-3 rounded-2xl border border-blue-100 dark:border-white/[0.08]">
-              <div>
-                <div className="text-xs font-bold text-slate-800 dark:text-slate-100">ระบบแจ้งเตือนและแถบประกาศ</div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">เปิดหรือปิดแถบประกาศและการแจ้งเตือน Push ทั้งหมด</div>
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between bg-blue-50/60 dark:bg-white/[0.04] px-4 py-3 rounded-2xl border border-blue-100 dark:border-white/[0.08]">
+                <div>
+                  <div className="text-xs font-bold text-slate-800 dark:text-slate-100">ระบบแจ้งเตือนและแถบประกาศ</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">เปิดหรือปิดแถบประกาศและการแจ้งเตือน Push ทั้งหมด</div>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    className="sr-only peer"
+                    checked={enableNotify}
+                    onChange={(e) => toggleEnableNotify(e.target.checked)}
+                  />
+                  <div className="w-10 h-6 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-blue-400 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600" />
+                </label>
               </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="sr-only peer"
-                  checked={enableNotify}
-                  onChange={(e) => toggleEnableNotify(e.target.checked)}
-                />
-                <div className="w-10 h-6 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-blue-400 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600" />
-              </label>
+
+              {toggleCheckoutReminder && (
+                <div className="flex items-center justify-between bg-blue-50/60 dark:bg-white/[0.04] px-4 py-3 rounded-2xl border border-blue-100 dark:border-white/[0.08]">
+                  <div>
+                    <div className="text-xs font-bold text-slate-800 dark:text-slate-100">เตือนออกคิวทุก 30 นาที</div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">แจ้งเตือนผู้เล่นในคิวไม่ให้ลืมกดออกหากเลิกเล่นแล้ว</div>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      className="sr-only peer"
+                      checked={Boolean(state?.checkoutReminderEnabled)}
+                      onChange={(e) => toggleCheckoutReminder(e.target.checked)}
+                    />
+                    <div className="w-10 h-6 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-blue-400 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-sky-500" />
+                  </label>
+                </div>
+              )}
             </div>
           </div>
         </section>

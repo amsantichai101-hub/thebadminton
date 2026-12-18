@@ -284,8 +284,11 @@ export default function QueueTab(props: any) {
                           Lv {formatSkillValue(p.skill)}
                         </span>
                         {playCount > 0 && (
-                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50/70 dark:bg-white/[0.06] border border-blue-100 dark:border-white/[0.08] text-slate-600 dark:text-slate-300">
-                            {playCount} เกม
+                          <span
+                            title="จำนวนเกมที่เล่นวันนี้"
+                            className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50/70 dark:bg-white/[0.06] border border-blue-100 dark:border-white/[0.08] text-slate-600 dark:text-slate-300"
+                          >
+                            {playCount} เกมวันนี้
                           </span>
                         )}
                         {inPreviewStatus && (

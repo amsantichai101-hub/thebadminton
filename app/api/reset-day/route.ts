@@ -92,16 +92,24 @@ export async function POST(req: Request) {
       cleared = rpcRes.cleared ?? {};
     }
 
-    // Best-effort clear daily PlayerMoods (non-fatal)
+    // Best-effort clear daily PlayerMoods & session schedule trackers (non-fatal)
     try {
-      const { error: moodErr } = await s
+      const { error: cfgResetErr } = await s
         .from('system_config')
-        .upsert({ key: 'PlayerMoods', value: '{}' }, { onConflict: 'key' });
-      if (moodErr) {
-        console.error('[/api/reset-day] Clear PlayerMoods warning:', moodErr.message);
+        .upsert(
+          [
+            { key: 'PlayerMoods', value: '{}' },
+            { key: 'ManualStartedCourts', value: '{}' },
+            { key: 'CheckoutReminderLastSentAt', value: '' },
+            { key: 'LastAutoEndAt', value: '' },
+          ],
+          { onConflict: 'key' }
+        );
+      if (cfgResetErr) {
+        console.error('[/api/reset-day] Clear daily config warning:', cfgResetErr.message);
       }
     } catch (moodCatchErr) {
-      console.error('[/api/reset-day] Clear PlayerMoods error:', moodCatchErr);
+      console.error('[/api/reset-day] Clear daily config error:', moodCatchErr);
     }
 
     invalidateStateCache();

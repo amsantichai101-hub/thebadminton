@@ -1,17 +1,21 @@
 export type MatchMode =
   | 'smart'
   | 'balanced'
-  | 'random'
-  | 'skill-gap'
+  | 'fair-play'
   | 'similar-skill'
+  | 'skill-gap'
+  | 'remix'
+  | 'random'
   | 'manual';
 
 export const VALID_MATCH_MODES: readonly MatchMode[] = [
   'smart',
   'balanced',
-  'random',
-  'skill-gap',
+  'fair-play',
   'similar-skill',
+  'skill-gap',
+  'remix',
+  'random',
   'manual',
 ] as const;
 
@@ -27,6 +31,7 @@ export type WaitingPlayer = {
   timestamp: string;
   ts?: string;
   type: 'Emp' | 'Guest';
+  /** Strictly today's completed game count (Bangkok day) */
   playCount: number;
   play_count?: number;
   isPaused: boolean;
@@ -48,6 +53,8 @@ export type PlayingMatch = {
   p4Name: string;
   p4Skill: number;
   startTime: string;
+  /** True when placed on court before PlayStartTime and waiting for real start */
+  isWaitingForStart?: boolean;
 };
 
 export type PreviewMatch = {
@@ -59,12 +66,26 @@ export type PreviewMatch = {
   diff: number;
   isDuplicate?: boolean;
   reasons?: string[];
+  qualityTag?: string;
 };
 
 export type PlayerMood = {
   emoji: string;
   label?: string;
   updatedAt?: string;
+};
+
+export type PlayerLifetimeStats = {
+  totalMatches: number;
+  totalMinutes: number;
+  totalDays: number;
+  totalVisits: number;
+  avgMinutesPerMatch: number;
+};
+
+export type PlayerTodayStats = {
+  matchesPlayed: number;
+  totalMinutes: number;
 };
 
 export type AppState = {
@@ -75,9 +96,17 @@ export type AppState = {
   enableNotify: boolean;
   autoApprove: boolean;
   enforcePlayTime: boolean;
+  autoSessionSchedule: boolean;
+  checkoutReminderEnabled: boolean;
+  checkoutReminderLastSentAt?: string | null;
+  lastAutoEndAt?: string | null;
   isWithinPlayTime: boolean;
+  isBeforePlayStart: boolean;
+  isAfterPlayEnd: boolean;
   playStartTime: string;
   playEndTime: string;
+  sessionStartIso?: string | null;
+  sessionEndIso?: string | null;
   matchMode: MatchMode;
   courtCount: number;
   avgMatchDuration: number;

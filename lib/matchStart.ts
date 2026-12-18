@@ -1,5 +1,7 @@
 import crypto from 'crypto';
+import { clearCourtManualStarted } from '@/lib/sessionScheduler';
 import { requireSupabaseAdmin } from '@/lib/supabaseClient';
+import { getSessionWindowBounds } from '@/lib/time';
 
 export type StartMatchPlayer = {
   id: string;
@@ -92,9 +94,12 @@ export async function startMatchSafely(params: {
       ? String(params.manualCourtName).trim()
       : null;
 
-  // Read live courts & queue first so requestedCourt is validated against configured Courts
+  // Read live courts, schedule settings & queue first
   const [configRes, activeCourtsRes, activePlayersRes, queueRowsRes] = await Promise.all([
-    s.from('system_config').select('value').eq('key', 'Courts').maybeSingle(),
+    s
+      .from('system_config')
+      .select('key, value')
+      .in('key', ['Courts', 'PlayStartTime', 'PlayEndTime', 'AutoSessionSchedule']),
     s.from('active_courts').select('court, p1_id, p2_id, p3_id, p4_id'),
     s.from('active_court_players').select('court, player_id').in('player_id', orderedUniqueIds),
     s
@@ -108,7 +113,23 @@ export async function startMatchSafely(params: {
   if (activePlayersRes.error) throw activePlayersRes.error;
   if (queueRowsRes.error) throw queueRowsRes.error;
 
-  const courtList = parseConfiguredCourts(configRes.data?.value);
+  const cfgMap = new Map<string, string>();
+  for (const row of configRes.data || []) {
+    cfgMap.set(String(row.key), String(row.value ?? ''));
+  }
+
+  const courtList = parseConfiguredCourts(cfgMap.get('Courts'));
+  const playStartTime = cfgMap.get('PlayStartTime') || '20:00';
+  const playEndTime = cfgMap.get('PlayEndTime') || '22:30';
+  const autoSessionSchedule = cfgMap.get('AutoSessionSchedule') !== 'false';
+  const now = new Date();
+  const bounds = getSessionWindowBounds(playStartTime, playEndTime, now);
+  // If placed onto court BEFORE scheduled PlayStartTime, hold start_time at PlayStartTime
+  // so elapsed play time starts counting only when actual play time arrives!
+  const effectiveStartIso =
+    autoSessionSchedule && bounds.valid && bounds.isBeforeStart
+      ? bounds.sessionStartIso
+      : now.toISOString();
   const occupiedCourts = new Set<string>();
   const activePlayerSet = new Set<string>();
 
@@ -201,9 +222,17 @@ export async function startMatchSafely(params: {
     if (!rpcErr && rpcRaw) {
       const rpcRes = rpcRaw as RpcStartMatchResult;
       if (rpcRes.ok) {
+        const assignedCourt = String(rpcRes.court || targetCourt);
+        if (effectiveStartIso !== now.toISOString()) {
+          await s
+            .from('active_courts')
+            .update({ start_time: effectiveStartIso })
+            .eq('court', assignedCourt);
+        }
+        await clearCourtManualStarted(assignedCourt).catch(() => null);
         return {
           ok: true,
-          court: String(rpcRes.court || targetCourt),
+          court: assignedCourt,
           matchGroup: String(rpcRes.match_group || ''),
           players: (rpcRes.players || orderedPlayers).map((p) => ({
             id: String(p.id),
@@ -231,7 +260,7 @@ export async function startMatchSafely(params: {
 
   // Direct transactional-guarded fallback (handles UUID manual_previews.id without requiring SQL changes)
   const [p1, p2, p3, p4] = orderedPlayers;
-  const nowIso = new Date().toISOString();
+  const nowIso = now.toISOString();
   const matchGroup = crypto.randomUUID();
 
   // Step 1: Claim the court (PRIMARY KEY on court prevents concurrent double-allocation)
@@ -249,7 +278,7 @@ export async function startMatchSafely(params: {
     p4_id: p4.id,
     p4_name: p4.name,
     p4_skill: p4.skill,
-    start_time: nowIso,
+    start_time: effectiveStartIso,
   });
 
   if (courtInsertErr) {
@@ -339,6 +368,8 @@ export async function startMatchSafely(params: {
     .filter((r) => !Boolean(r.is_paused) && !String(r.name || '').includes('(พัก)'))
     .slice(0, 4)
     .map((r) => ({ id: String(r.id), name: String(r.name) }));
+
+  await clearCourtManualStarted(targetCourt).catch(() => null);
 
   return {
     ok: true,

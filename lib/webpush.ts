@@ -387,3 +387,62 @@ export async function sendWarmupNotifications(
     timeoutMs: 4500,
   });
 }
+
+export async function sendCheckoutReminderNotifications(
+  players: MatchPlayerSummary[],
+  slotKey: string
+): Promise<PushSendSummary> {
+  const uniqueIds = Array.from(
+    new Set(players.map((p) => String(p?.id || '').trim()).filter(Boolean))
+  );
+  if (uniqueIds.length === 0) {
+    return { total: 0, sent: 0, failed: 0, deleted: 0 };
+  }
+
+  const nameById = new Map<string, string>();
+  for (const p of players) {
+    if (p?.id) nameById.set(String(p.id), String(p.name || ''));
+  }
+
+  return sendPushToUsers(
+    uniqueIds,
+    (uid) => {
+      const name = nameById.get(uid);
+      return {
+        title: '🔔 อย่าลืมออกจากคิวหากไม่เล่นแล้ว',
+        body: name
+          ? `คุณ ${name} หากเล่นเสร็จหรือกลับบ้านแล้ว กรุณากด "ออกคิว" เพื่อให้ระบบจัดคิวเพื่อนๆ ได้แม่นยำครับ`
+          : 'หากเล่นเสร็จหรือกลับบ้านแล้ว กรุณากด "ออกคิว" เพื่อให้ระบบจัดคิวเพื่อนๆ ได้แม่นยำครับ',
+        url: '/?tab=home',
+        vibrate: [200, 100, 200],
+        tag: `checkout-reminder-${slotKey}`,
+      };
+    },
+    { timeoutMs: 4500 }
+  );
+}
+
+export async function sendSessionEndNotifications(
+  players: MatchPlayerSummary[],
+  playEndTime: string,
+  sessionDate: string
+): Promise<PushSendSummary> {
+  const uniqueIds = Array.from(
+    new Set(players.map((p) => String(p?.id || '').trim()).filter(Boolean))
+  );
+  if (uniqueIds.length === 0) {
+    return { total: 0, sent: 0, failed: 0, deleted: 0 };
+  }
+
+  return sendPushToUsers(
+    uniqueIds,
+    () => ({
+      title: `⏰ หมดเวลาตีแล้ว (${playEndTime} น.)`,
+      body: 'ระบบจบแมตช์อัตโนมัติครบทุกสนามแล้ว ขอบคุณที่มาสนุกด้วยกัน อย่าลืมกดออกคิวก่อนกลับนะครับ',
+      url: '/?tab=profile',
+      vibrate: [300, 150, 300],
+      tag: `session-end-${sessionDate}`,
+    }),
+    { timeoutMs: 4500 }
+  );
+}

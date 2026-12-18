@@ -96,20 +96,46 @@ export async function GET(req: NextRequest) {
     const { startIso, endIso } = getBangkokDateRange(startDateParam, endDateParam);
     const s = requireSupabaseAdmin();
 
-    // Fast public path for an individual player's Profile history (no CSV, direct indexed filter)
+    // Fast public path for an individual player's Profile history (today + cumulative lifetime stats)
     if (playerId) {
-      const { data, error } = await s
-        .from('match_logs')
-        .select('ts, action, court, player_id, player_name, skill, duration, match_group')
-        .eq('player_id', playerId)
-        .gte('ts', startIso)
-        .lte('ts', endIso)
-        .order('ts', { ascending: true })
-        .limit(500);
+      const [todayRes, regRes, allPlayerLogs] = await Promise.all([
+        s
+          .from('match_logs')
+          .select('ts, action, court, player_id, player_name, skill, duration, match_group')
+          .eq('player_id', playerId)
+          .gte('ts', startIso)
+          .lte('ts', endIso)
+          .order('ts', { ascending: true })
+          .limit(500),
+        s
+          .from('player_registry')
+          .select('id, name, latest_skill, total_visits, type')
+          .eq('id', playerId)
+          .maybeSingle(),
+        (async () => {
+          const collected: MatchLogRow[] = [];
+          for (let page = 0; page < 10; page++) {
+            const from = page * PAGE_SIZE;
+            const to = from + PAGE_SIZE - 1;
+            const { data: rows, error: rowsErr } = await s
+              .from('match_logs')
+              .select('ts, action, court, match_group, duration')
+              .eq('player_id', playerId)
+              .order('ts', { ascending: true })
+              .range(from, to);
+            if (rowsErr) throw rowsErr;
+            if (!rows || rows.length === 0) break;
+            collected.push(...(rows as MatchLogRow[]));
+            if (rows.length < PAGE_SIZE) break;
+          }
+          return collected;
+        })(),
+      ]);
 
-      if (error) throw error;
+      if (todayRes.error) throw todayRes.error;
+      if (regRes.error) throw regRes.error;
 
-      const validLogs = (data || []) as MatchLogRow[];
+      const validLogs = (todayRes.data || []) as MatchLogRow[];
       const tableData = validLogs.map((l) => ({
         ts: l.ts,
         time: formatBangkokTime(l.ts),
@@ -121,12 +147,68 @@ export async function GET(req: NextRequest) {
         duration: Number(l.duration ?? 0),
       }));
 
-      const endMatchCount = validLogs.filter((l) => isEndAction(l.action)).length;
-      const startMatchCount = countUniqueMatches(validLogs);
+      const todayEndLogs = validLogs.filter((l) => isEndAction(l.action));
+      const todayEndCount = todayEndLogs.length;
+      const todayStartCount = countUniqueMatches(validLogs);
+      const todayLoggedMinutes = todayEndLogs.reduce((acc, l) => {
+        const d = Number(l.duration ?? 0);
+        return acc + (Number.isFinite(d) && d > 0 ? d : 0);
+      }, 0);
+
+      // Compute cumulative lifetime stats strictly for the player's own profile page
+      let lifetimeEndCount = 0;
+      let lifetimeDurationSum = 0;
+      let lifetimeDurationCount = 0;
+      const lifetimeStartKeys = new Set<string>();
+      const lifetimeDays = new Set<string>();
+
+      for (const l of allPlayerLogs) {
+        const isEnd = isEndAction(l.action);
+        const isStart = isStartAction(l.action);
+        const dur = Number(l.duration ?? 0);
+
+        if (isEnd || isStart) {
+          const day = getBangkokDateStr(new Date(l.ts));
+          if (day && day !== '1970-01-01') lifetimeDays.add(day);
+        }
+        if (isEnd) {
+          lifetimeEndCount++;
+          if (Number.isFinite(dur) && dur > 0) {
+            lifetimeDurationSum += dur;
+            lifetimeDurationCount++;
+          }
+        } else if (isStart) {
+          const mKey = l.match_group
+            ? String(l.match_group)
+            : `${l.court || ''}_${formatBangkokMinuteKey(l.ts)}`;
+          lifetimeStartKeys.add(mKey);
+        }
+      }
+
+      const regTotalVisits = Math.max(0, Number(regRes.data?.total_visits ?? 0) || 0);
+      const lifetimeTotalMatches = Math.max(
+        lifetimeEndCount,
+        lifetimeStartKeys.size,
+        regTotalVisits
+      );
+      const avgMinutesPerMatch =
+        lifetimeDurationCount > 0 ? Math.round(lifetimeDurationSum / lifetimeDurationCount) : 0;
 
       return NextResponse.json({
-        totalMatches: endMatchCount > 0 ? endMatchCount : startMatchCount,
+        totalMatches: todayEndCount,
+        startedToday: todayStartCount,
         totalPlayers: validLogs.length > 0 ? 1 : 0,
+        todayStats: {
+          matchesPlayed: todayEndCount,
+          totalMinutes: Math.round(todayLoggedMinutes),
+        },
+        lifetimeStats: {
+          totalMatches: lifetimeTotalMatches,
+          totalMinutes: Math.round(lifetimeDurationSum),
+          totalDays: lifetimeDays.size,
+          totalVisits: regTotalVisits,
+          avgMinutesPerMatch,
+        },
         tableData,
       });
     }

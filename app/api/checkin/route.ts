@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { isAdminRequest } from '@/lib/adminAuth';
 import { runServerAutoMatch } from '@/lib/autoMatch';
+import { computeNameSimilarity, normalizePlayerName } from '@/lib/nameMatch';
 import { invalidateStateCache } from '@/lib/stateCache';
 import { requireSupabaseAdmin } from '@/lib/supabaseClient';
 import { isWithinPlayWindow } from '@/lib/time';
@@ -20,13 +21,24 @@ type RpcCheckinResult = {
   message?: string;
 };
 
+type RegistryCandidate = {
+  id: string;
+  name: string;
+  skill: number;
+  type: 'Emp' | 'Guest';
+  lastSeen?: string | null;
+  similarity?: number;
+};
+
 export async function POST(req: Request) {
   try {
     const body = await req.json().catch(() => ({}));
-    const id = body?.id != null ? String(body.id).trim() : '';
+    let id = body?.id != null ? String(body.id).trim().replace(/^0+/, '') : '';
     const name = body?.name != null ? String(body.name).trim() : '';
     const skillNum = Number(body?.skill ?? 2);
-    const isGuest = Boolean(body?.isGuest);
+    let isGuest = Boolean(body?.isGuest);
+    const confirmNew = Boolean(body?.confirmNew || body?.confirmDuplicate);
+    const forceNew = Boolean(body?.forceNew);
 
     const s = requireSupabaseAdmin();
     const [isAdmin, configRes] = await Promise.all([
@@ -66,6 +78,232 @@ export async function POST(req: Request) {
       );
     }
 
+    const normalizedName = normalizePlayerName(name);
+
+    // Smart resolution: check active presence & registry by name/ID before calling rpc_checkin
+    const [activeCourtsRes, waitingRes, pendingRes, regRes] = await Promise.all([
+      s.from('active_courts').select('court, p1_id, p1_name, p1_skill, p2_id, p2_name, p2_skill, p3_id, p3_name, p3_skill, p4_id, p4_name, p4_skill'),
+      s.from('player_queue').select('id, name, skill, type'),
+      s.from('pending_queue').select('id, name, skill, type'),
+      s
+        .from('player_registry')
+        .select('id, name, latest_skill, last_seen, type')
+        .order('last_seen', { ascending: false })
+        .limit(500),
+    ]);
+
+    if (activeCourtsRes.error) throw activeCourtsRes.error;
+    if (waitingRes.error) throw waitingRes.error;
+    if (pendingRes.error) throw pendingRes.error;
+    if (regRes.error) throw regRes.error;
+
+    type ActivePresence = {
+      id: string;
+      name: string;
+      skill: number;
+      status: 'playing' | 'waiting' | 'pending';
+      court?: string;
+    };
+
+    const activePlayers: ActivePresence[] = [];
+    for (const c of activeCourtsRes.data || []) {
+      const slots = [
+        { id: c.p1_id, name: c.p1_name, skill: c.p1_skill },
+        { id: c.p2_id, name: c.p2_name, skill: c.p2_skill },
+        { id: c.p3_id, name: c.p3_name, skill: c.p3_skill },
+        { id: c.p4_id, name: c.p4_name, skill: c.p4_skill },
+      ];
+      for (const sl of slots) {
+        if (sl.id) {
+          activePlayers.push({
+            id: String(sl.id).trim(),
+            name: String(sl.name || sl.id),
+            skill: Number(sl.skill ?? 2),
+            status: 'playing',
+            court: String(c.court || ''),
+          });
+        }
+      }
+    }
+    for (const w of waitingRes.data || []) {
+      if (w.id) {
+        activePlayers.push({
+          id: String(w.id).trim(),
+          name: String(w.name || w.id).replace(/\s*\(พัก\)\s*/g, '').trim(),
+          skill: Number(w.skill ?? 2),
+          status: 'waiting',
+        });
+      }
+    }
+    for (const pd of pendingRes.data || []) {
+      if (pd.id) {
+        activePlayers.push({
+          id: String(pd.id).trim(),
+          name: String(pd.name || pd.id),
+          skill: Number(pd.skill ?? 2),
+          status: 'pending',
+        });
+      }
+    }
+
+    // 1) If already active by exact ID -> return structured sync payload
+    if (id) {
+      const activeById = activePlayers.find((p) => p.id === id);
+      if (activeById) {
+        const errCode =
+          activeById.status === 'playing'
+            ? 'ALREADY_PLAYING'
+            : activeById.status === 'waiting'
+              ? 'ALREADY_WAITING'
+              : 'ALREADY_PENDING';
+        return NextResponse.json(
+          {
+            status: 'error',
+            ok: false,
+            alreadyActive: true,
+            id: activeById.id,
+            name: activeById.name,
+            skill: activeById.skill,
+            activeStatus: activeById.status,
+            court: activeById.court,
+            error: errCode,
+            message:
+              activeById.status === 'playing'
+                ? `${activeById.name} กำลังลงสนามอยู่ที่คอร์ท ${activeById.court}`
+                : activeById.status === 'waiting'
+                  ? `${activeById.name} อยู่ในคิวรอวันนี้แล้ว`
+                  : `${activeById.name} รอแอดมินอนุมัติอยู่แล้ว`,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    // 2) If checking in by name (no ID selected yet and not forceNew), resolve against active queue & registry
+    const registryRows = regRes.data || [];
+    if (!id && normalizedName && !forceNew) {
+      const activeByName = activePlayers.find(
+        (p) => normalizePlayerName(p.name) === normalizedName
+      );
+      if (activeByName && !confirmNew) {
+        const errCode =
+          activeByName.status === 'playing'
+            ? 'ALREADY_PLAYING'
+            : activeByName.status === 'waiting'
+              ? 'ALREADY_WAITING'
+              : 'ALREADY_PENDING';
+        return NextResponse.json(
+          {
+            status: 'error',
+            ok: false,
+            alreadyActive: true,
+            id: activeByName.id,
+            name: activeByName.name,
+            skill: activeByName.skill,
+            activeStatus: activeByName.status,
+            court: activeByName.court,
+            error: errCode,
+            message:
+              activeByName.status === 'playing'
+                ? `ชื่อ "${activeByName.name}" กำลังลงสนามอยู่ที่คอร์ท ${activeByName.court} แล้ว`
+                : activeByName.status === 'waiting'
+                  ? `ชื่อ "${activeByName.name}" อยู่ในคิวรอวันนี้แล้ว`
+                  : `ชื่อ "${activeByName.name}" รอแอดมินอนุมัติอยู่แล้ว`,
+          },
+          { status: 409 }
+        );
+      }
+
+      const exactRegMatches: RegistryCandidate[] = registryRows
+        .filter((r) => normalizePlayerName(r.name) === normalizedName)
+        .map((r) => ({
+          id: String(r.id).trim(),
+          name: String(r.name || r.id),
+          skill: Number(r.latest_skill ?? 2),
+          type: r.type === 'Guest' ? 'Guest' : 'Emp',
+          lastSeen: r.last_seen,
+          similarity: 1,
+        }));
+
+      if (exactRegMatches.length === 1 && !confirmNew) {
+        // Auto-check-in using the single exact existing profile!
+        id = exactRegMatches[0].id;
+        isGuest = false;
+      } else if (exactRegMatches.length > 1 && !confirmNew) {
+        return NextResponse.json(
+          {
+            status: 'error',
+            ok: false,
+            error: 'DUPLICATE_NAME_CHOICE',
+            message: `พบชื่อ "${name}" มากกว่า 1 คนในระบบ กรุณาเลือกโปรไฟล์ของคุณ หรือยืนยันลงทะเบียนเป็นคนใหม่`,
+            candidates: exactRegMatches.slice(0, 6),
+          },
+          { status: 409 }
+        );
+      } else if (exactRegMatches.length === 0 && !confirmNew && !isAdmin) {
+        // Check for similar names so typos don't silently create duplicate players
+        const similarMatches: RegistryCandidate[] = registryRows
+          .map((r) => ({
+            id: String(r.id).trim(),
+            name: String(r.name || r.id),
+            skill: Number(r.latest_skill ?? 2),
+            type: (r.type === 'Guest' ? 'Guest' : 'Emp') as 'Emp' | 'Guest',
+            lastSeen: r.last_seen,
+            similarity: computeNameSimilarity(name, String(r.name || '')),
+          }))
+          .filter((c) => (c.similarity ?? 0) >= 0.68)
+          .sort((a, b) => (b.similarity ?? 0) - (a.similarity ?? 0))
+          .slice(0, 5);
+
+        if (similarMatches.length > 0) {
+          return NextResponse.json(
+            {
+              status: 'error',
+              ok: false,
+              error: 'SIMILAR_NAME_WARNING',
+              message: `พบชื่อใกล้เคียงในระบบ (${similarMatches.map((c) => c.name).slice(0, 3).join(', ')}) กรุณาเลือกชื่อเดิมหรือยืนยันว่าเป็นชื่อใหม่`,
+              candidates: similarMatches,
+            },
+            { status: 409 }
+          );
+        }
+      }
+    }
+
+    // 3) If creating a brand-new player with an Employee ID whose display name duplicates another person
+    if (!confirmNew && !isAdmin && normalizedName) {
+      const hasExistingId = Boolean(id && registryRows.some((r) => String(r.id).trim() === id));
+      if (!hasExistingId) {
+        const dupNameRows: RegistryCandidate[] = registryRows
+          .filter((r) => normalizePlayerName(r.name) === normalizedName && String(r.id).trim() !== id)
+          .map((r) => ({
+            id: String(r.id).trim(),
+            name: String(r.name || r.id),
+            skill: Number(r.latest_skill ?? 2),
+            type: r.type === 'Guest' ? 'Guest' : 'Emp',
+            lastSeen: r.last_seen,
+            similarity: 1,
+          }));
+        if (dupNameRows.length > 0) {
+          return NextResponse.json(
+            {
+              status: 'error',
+              ok: false,
+              error: 'DUPLICATE_NAME_WARNING',
+              message: `ชื่อ "${name}" ซ้ำกับผู้เล่นที่มีอยู่ในระบบ กรุณาเลือกโปรไฟล์เดิมหรือยืนยันลงทะเบียนเป็นคนใหม่`,
+              candidates: dupNameRows.slice(0, 5),
+            },
+            { status: 409 }
+          );
+        }
+      }
+    }
+
+    // If still no ID -> treat as new Guest seamlessly (auto-generates Guest ID)
+    if (!id) {
+      isGuest = true;
+    }
+
     const sanitizedSkill = Number.isFinite(skillNum)
       ? Math.round(Math.max(1, Math.min(5, skillNum)) * 10) / 10
       : 2.0;
@@ -99,7 +337,9 @@ export async function POST(req: Request) {
         {
           status: 'error',
           ok: false,
+          alreadyActive: Boolean(rpcRes.error && conflictErrors.has(rpcRes.error)),
           id: rpcRes.id,
+          name: rpcRes.name || name,
           error: rpcRes.error || 'CHECKIN_FAILED',
           message: rpcRes.message || 'ไม่สามารถลงทะเบียนเข้าคิวได้',
         },
@@ -150,8 +390,8 @@ export async function POST(req: Request) {
       isReturning: Boolean(rpcRes.is_returning),
       message:
         effectiveQueueStatus === 'waiting'
-          ? `เข้าคิวรอเรียบร้อย (${rpcRes.id})`
-          : rpcRes.message || `ลงชื่อเรียบร้อย (${rpcRes.id})`,
+          ? `เข้าคิวรอเรียบร้อย (${rpcRes.name || rpcRes.id})`
+          : rpcRes.message || `ลงชื่อเรียบร้อย (${rpcRes.name || rpcRes.id})`,
       generatedId: isGuest ? rpcRes.id : undefined,
       autoMatched,
     });

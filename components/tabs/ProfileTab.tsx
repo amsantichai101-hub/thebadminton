@@ -18,6 +18,9 @@ import {
   RefreshCw,
   ShieldCheck,
   SmilePlus,
+  Trophy,
+  BellRing,
+  CalendarDays,
 } from 'lucide-react';
 import {
   getSkillTheme,
@@ -35,6 +38,8 @@ export default function ProfileTab(props: any) {
     getSkillName,
     realPlayCount,
     realPlayTime,
+    myLifetimeStats,
+    isLoadingProfileStats,
     openSignOut,
     myPlayHistory,
     admin,
@@ -54,6 +59,9 @@ export default function ProfileTab(props: any) {
     toggleAutoMatch,
     toggleAutoApprove,
     toggleEnforcePlayTime,
+    toggleAutoSessionSchedule,
+    toggleCheckoutReminder,
+    sendCheckoutReminderNow,
     executeAutoMatch,
     openBroadcastModal,
     openAddMember,
@@ -78,6 +86,21 @@ export default function ProfileTab(props: any) {
   const displaySkill = getDisplaySkillNumber(rawSkill);
   const playerMoods: Record<string, { emoji: string; label?: string }> = state?.playerMoods || {};
   const myMood = myProfile?.id ? playerMoods[String(myProfile.id)] : undefined;
+
+  const formatMinutesReadable = (totalMins: number) => {
+    const mins = Math.max(0, Math.round(totalMins || 0));
+    if (mins < 60) return `${mins} นาที`;
+    const hrs = Math.floor(mins / 60);
+    const rem = mins % 60;
+    return rem > 0 ? `${hrs} ชม. ${rem} น.` : `${hrs} ชม.`;
+  };
+
+  const reminderLastLabel = state?.checkoutReminderLastSentAt
+    ? new Date(state.checkoutReminderLastSentAt).toLocaleTimeString('th-TH', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : null;
 
   const filteredPlayHistory = (myPlayHistory || [])
     .filter(
@@ -109,6 +132,12 @@ export default function ProfileTab(props: any) {
             className="w-full max-w-xs mt-1 bg-gradient-to-r from-blue-600 to-sky-500 hover:brightness-110 text-white font-bold text-sm py-3 rounded-2xl active:scale-95 transition shadow-[0_8px_20px_-6px_rgba(37,99,235,0.55)] flex items-center justify-center gap-2"
           >
             <CheckCircle2 className="w-4 h-4" /> Check In เข้าคิว
+          </button>
+          <button
+            onClick={openSignOut}
+            className="w-full max-w-xs bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 font-bold text-xs py-2.5 rounded-2xl active:scale-95 transition border border-rose-200/80 dark:border-rose-400/30 flex items-center justify-center gap-1.5"
+          >
+            <LogOut className="w-3.5 h-3.5" /> ออกคิวด้วยชื่อหรือรหัส
           </button>
         </div>
       ) : (
@@ -200,7 +229,7 @@ export default function ProfileTab(props: any) {
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3 mb-5 relative z-10">
+            <div className="grid grid-cols-2 gap-3 mb-4 relative z-10">
               <div className="bg-blue-50/50 dark:bg-white/[0.04] border border-blue-100/90 dark:border-white/[0.08] p-4 rounded-2xl text-center">
                 <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1 mb-1">
                   <Play className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" /> เล่นไปแล้ววันนี้
@@ -212,12 +241,58 @@ export default function ProfileTab(props: any) {
 
               <div className="bg-blue-50/50 dark:bg-white/[0.04] border border-blue-100/90 dark:border-white/[0.08] p-4 rounded-2xl text-center">
                 <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1 mb-1">
-                  <Clock className="w-3.5 h-3.5 text-sky-500 dark:text-sky-400" /> เวลาโดยประมาณ
+                  <Clock className="w-3.5 h-3.5 text-sky-500 dark:text-sky-400" /> เวลาเล่นวันนี้
                 </div>
                 <div className="text-2xl font-black text-slate-900 dark:text-white tabular-nums">
-                  ~{realPlayTime} <span className="text-xs font-bold text-slate-500">นาที</span>
+                  {realPlayTime} <span className="text-xs font-bold text-slate-500">นาที</span>
                 </div>
               </div>
+            </div>
+
+            {/* Personal Lifetime Accumulated Stats (Profile-only) */}
+            <div className="mb-5 p-4 rounded-2xl bg-gradient-to-br from-blue-600/[0.08] via-sky-500/[0.05] to-indigo-500/[0.06] dark:from-blue-500/[0.14] dark:via-sky-500/[0.08] dark:to-indigo-500/[0.1] border border-blue-200/80 dark:border-blue-400/25 relative z-10">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <span className="text-xs font-extrabold text-blue-900 dark:text-sky-200 flex items-center gap-1.5">
+                  <Trophy className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+                  สถิติสะสมทั้งหมดของคุณ
+                </span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/80 dark:bg-white/[0.08] text-slate-600 dark:text-slate-300 border border-blue-100 dark:border-white/[0.1]">
+                  เฉพาะโปรไฟล์คุณ
+                </span>
+              </div>
+
+              {isLoadingProfileStats && !myLifetimeStats ? (
+                <div className="grid grid-cols-3 gap-2 animate-pulse">
+                  <div className="h-14 rounded-xl bg-white/60 dark:bg-white/[0.06]" />
+                  <div className="h-14 rounded-xl bg-white/60 dark:bg-white/[0.06]" />
+                  <div className="h-14 rounded-xl bg-white/60 dark:bg-white/[0.06]" />
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="bg-white/85 dark:bg-slate-900/70 rounded-xl p-2.5 text-center border border-blue-100/80 dark:border-white/[0.07]">
+                    <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">เกมสะสม</div>
+                    <div className="text-base font-black text-slate-900 dark:text-white tabular-nums mt-0.5">
+                      {myLifetimeStats?.totalMatches ?? realPlayCount}
+                      <span className="text-[10px] font-bold text-slate-400 ml-0.5">เกม</span>
+                    </div>
+                  </div>
+                  <div className="bg-white/85 dark:bg-slate-900/70 rounded-xl p-2.5 text-center border border-blue-100/80 dark:border-white/[0.07]">
+                    <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">เวลาสะสม</div>
+                    <div className="text-sm font-black text-slate-900 dark:text-white tabular-nums mt-1 leading-tight">
+                      {formatMinutesReadable(myLifetimeStats?.totalMinutes ?? realPlayTime)}
+                    </div>
+                  </div>
+                  <div className="bg-white/85 dark:bg-slate-900/70 rounded-xl p-2.5 text-center border border-blue-100/80 dark:border-white/[0.07]">
+                    <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 flex items-center justify-center gap-0.5">
+                      <CalendarDays className="w-3 h-3 text-blue-500" /> วันที่มา
+                    </div>
+                    <div className="text-base font-black text-slate-900 dark:text-white tabular-nums mt-0.5">
+                      {myLifetimeStats?.totalDays ?? (realPlayCount > 0 ? 1 : 0)}
+                      <span className="text-[10px] font-bold text-slate-400 ml-0.5">วัน</span>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             <button
@@ -388,6 +463,58 @@ export default function ProfileTab(props: any) {
                   <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500" />
                 </label>
               </div>
+
+              {toggleAutoSessionSchedule && (
+                <div className="border-t border-slate-800/80 pt-4 flex justify-between items-center gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-white">เริ่มนับเวลาจริง & จบแมตช์อัตโนมัติตามเวลา</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      จัดลงคอร์ทก่อน {playStartTime} น. จะเริ่มนับเวลาเมื่อถึงเวลาจริง และจบทุกแมตช์อัตโนมัติเมื่อถึง {playEndTime} น.
+                    </div>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      className="sr-only peer"
+                      checked={state?.autoSessionSchedule !== false}
+                      onChange={(e) => toggleAutoSessionSchedule(e.target.checked)}
+                    />
+                    <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500" />
+                  </label>
+                </div>
+              )}
+
+              {toggleCheckoutReminder && (
+                <div className="border-t border-slate-800/80 pt-4 space-y-2.5">
+                  <div className="flex justify-between items-center gap-3">
+                    <div>
+                      <div className="text-xs font-bold text-white">เตือนออกคิวทุก 30 นาที (Checkout Reminder)</div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">
+                        ส่งแจ้งเตือนผู้เล่นที่รอคิวทุกครึ่งชั่วโมง อย่าลืมออกจากระบบหากไม่เล่นแล้ว
+                        {reminderLastLabel ? ` · ล่าสุด ${reminderLastLabel} น.` : ''}
+                      </div>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        className="sr-only peer"
+                        checked={Boolean(state?.checkoutReminderEnabled)}
+                        onChange={(e) => toggleCheckoutReminder(e.target.checked)}
+                      />
+                      <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-sky-500" />
+                    </label>
+                  </div>
+                  {sendCheckoutReminderNow && (
+                    <button
+                      type="button"
+                      onClick={sendCheckoutReminderNow}
+                      className="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 text-[11px] font-bold flex items-center justify-center gap-1.5 transition active:scale-[0.99]"
+                    >
+                      <BellRing className="w-3.5 h-3.5" /> ส่งแจ้งเตือนอย่าลืมออกคิวทันที
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Play Time & Match Mode */}
@@ -428,11 +555,13 @@ export default function ProfileTab(props: any) {
                   onChange={(e) => updateMatchMode(e.target.value)}
                   className="w-full px-3 py-2.5 border border-slate-700 rounded-xl text-xs bg-slate-800 text-white outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
                 >
-                  <option value="smart">Smart (ในทีมห่าง ≤ 2, ระหว่างทีมห่าง ≤ 1, กันคู่ซ้ำ)</option>
-                  <option value="balanced">Balanced (สมดุลทีมใกล้เคียงที่สุด)</option>
-                  <option value="random">Random (สุ่มจับคู่แบบกันคู่ซ้ำ)</option>
-                  <option value="skill-gap">Skill Gap (คละมือแข็ง+มือใหม่ เจอ คละคู่)</option>
+                  <option value="smart">Smart (อัจฉริยะครบด้าน: สมดุลทีม + กันซ้ำวันนี้ + เกลี่ยคิว)</option>
+                  <option value="balanced">Balanced (สมดุลคะแนนทีมใกล้เคียงที่สุด)</option>
+                  <option value="fair-play">Fair Play (เน้นให้คนเล่นน้อยเกมวันนี้ได้ลงก่อน)</option>
                   <option value="similar-skill">Similar Skill (ฝีมือระดับใกล้เคียงกัน ≤ 1)</option>
+                  <option value="skill-gap">Skill Gap (คละมือแข็ง+มือใหม่ เจอ คละคู่)</option>
+                  <option value="remix">Remix (สลับคู่และคู่แข่งใหม่ตลอดวัน)</option>
+                  <option value="random">Random (สุ่มจับคู่แบบกันคู่ซ้ำวันนี้)</option>
                   <option value="manual">Manual (จัดมือเองทั้งหมด)</option>
                 </select>
               </div>
