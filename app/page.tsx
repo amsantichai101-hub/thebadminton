@@ -73,6 +73,7 @@ const EMPTY_STATE: AppState = {
   autoApprove: false,
   enforcePlayTime: false,
   autoSessionSchedule: true,
+  allowPlayerFinish: false,
   checkoutReminderEnabled: false,
   checkoutReminderLastSentAt: null,
   lastAutoEndAt: null,
@@ -85,7 +86,7 @@ const EMPTY_STATE: AppState = {
   sessionEndIso: null,
   matchMode: 'smart',
   courtCount: 0,
-  avgMatchDuration: 15,
+  avgMatchDuration: 20,
   isAdmin: false,
   waiting: [],
   pending: [],
@@ -318,7 +319,7 @@ export default function Home() {
 
   const courtsCount = state?.courtCount && state.courtCount > 0 ? state.courtCount : 1
   const avgMatchDuration =
-    state?.avgMatchDuration && state.avgMatchDuration > 0 ? state.avgMatchDuration : 15
+    state?.avgMatchDuration && state.avgMatchDuration > 0 ? state.avgMatchDuration : 20
 
   const estWaitMins = (() => {
     if (myWaitIndex === -1 || !myProfile) return 0
@@ -1100,6 +1101,17 @@ export default function Home() {
       checked
         ? 'เปิดเริ่มนับเวลาจริงและจบแมตช์อัตโนมัติตามเวลาเปิดก๊วนแล้ว'
         : 'ปิดการนับเวลาและจบแมตช์อัตโนมัติตามเวลาแล้ว'
+    )
+  }
+
+  const toggleAllowPlayerFinish = async (checked: boolean) => {
+    if (!admin) return
+    await saveConfigKey(
+      'AllowPlayerFinish',
+      String(checked),
+      checked
+        ? 'เปิดให้ผู้เล่นในสนามเป็นตัวแทนกดจบแมตช์เองได้แล้ว (มีคอนเฟิร์ม + นับถอยหลัง 10 วิ)'
+        : 'ปิดโหมดผู้เล่นกดจบแมตช์เองแล้ว'
     )
   }
 
@@ -2653,6 +2665,7 @@ export default function Home() {
     toggleAutoApprove,
     toggleEnforcePlayTime,
     toggleAutoSessionSchedule,
+    toggleAllowPlayerFinish,
     toggleCheckoutReminder,
     sendCheckoutReminderNow,
     toggleGlobalPreviewState,

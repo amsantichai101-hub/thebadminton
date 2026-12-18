@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/adminAuth';
+import { isAdminRequest } from '@/lib/adminAuth';
 import { runServerAutoMatch } from '@/lib/autoMatch';
 import { invalidateStateCache, resolveNextWarmupPlayers } from '@/lib/stateCache';
 import { requireSupabaseAdmin } from '@/lib/supabaseClient';
@@ -26,11 +26,10 @@ type RpcFinishMatchResult = {
 
 export async function POST(req: Request) {
   try {
-    const unauthorized = await requireAdmin(req);
-    if (unauthorized) return unauthorized;
-
+    const isAdmin = await isAdminRequest(req);
     const body = await req.json().catch(() => ({}));
     const court = String(body?.court || '').trim();
+    const playerId = String(body?.playerId || '').trim();
 
     if (!court) {
       return NextResponse.json(
@@ -40,6 +39,76 @@ export async function POST(req: Request) {
     }
 
     const s = requireSupabaseAdmin();
+
+    // Non-admin player self-finish: allowed ONLY when Admin enabled AllowPlayerFinish
+    // AND the caller is actually one of the 4 players currently playing on that court.
+    if (!isAdmin) {
+      const [cfgRes, courtRes] = await Promise.all([
+        s
+          .from('system_config')
+          .select('value')
+          .eq('key', 'AllowPlayerFinish')
+          .maybeSingle(),
+        s
+          .from('active_courts')
+          .select('court, p1_id, p2_id, p3_id, p4_id')
+          .eq('court', court)
+          .maybeSingle(),
+      ]);
+
+      if (cfgRes.error) {
+        return NextResponse.json(
+          { status: 'error', ok: false, error: cfgRes.error.message, message: cfgRes.error.message },
+          { status: 500 }
+        );
+      }
+
+      if (cfgRes.data?.value !== 'true') {
+        return NextResponse.json(
+          {
+            status: 'error',
+            ok: false,
+            error: 'PLAYER_FINISH_DISABLED',
+            message: 'แอดมินยังไม่ได้เปิดโหมดให้ผู้เล่นกดจบแมตช์เอง',
+          },
+          { status: 403 }
+        );
+      }
+
+      if (courtRes.error || !courtRes.data) {
+        return NextResponse.json(
+          {
+            status: 'error',
+            ok: false,
+            error: 'COURT_NOT_FOUND',
+            message: 'ไม่พบคอร์ทที่กำลังเล่นอยู่ (อาจจบแมตช์ไปแล้ว)',
+          },
+          { status: 404 }
+        );
+      }
+
+      const activeIds = [
+        courtRes.data.p1_id,
+        courtRes.data.p2_id,
+        courtRes.data.p3_id,
+        courtRes.data.p4_id,
+      ]
+        .map((x) => String(x || '').trim())
+        .filter(Boolean);
+
+      if (!playerId || !activeIds.includes(playerId)) {
+        return NextResponse.json(
+          {
+            status: 'error',
+            ok: false,
+            error: 'NOT_IN_MATCH',
+            message: 'เฉพาะผู้เล่นที่อยู่ในสนามนี้เท่านั้นที่สามารถกดจบแมตช์ได้',
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     const { data: rpcRaw, error: rpcErr } = await s.rpc('rpc_finish_match', {
       p_court: court,
     });

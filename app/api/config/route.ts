@@ -36,6 +36,7 @@ const ALLOWED_CONFIG_KEYS = new Set<string>([
   'AutoApprove',
   'EnforcePlayTime',
   'AutoSessionSchedule',
+  'AllowPlayerFinish',
   'CheckoutReminderEnabled',
 ]);
 
@@ -46,6 +47,7 @@ const BOOLEAN_KEYS = new Set<string>([
   'AutoApprove',
   'EnforcePlayTime',
   'AutoSessionSchedule',
+  'AllowPlayerFinish',
   'CheckoutReminderEnabled',
 ]);
 

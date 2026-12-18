@@ -76,6 +76,7 @@ export default function HomeTab(props: any) {
     getSkillName,
     enableNotify,
     toggleEnableNotify,
+    toggleAllowPlayerFinish,
     toggleCheckoutReminder,
     swapSource,
     setSwapSource,
@@ -88,7 +89,7 @@ export default function HomeTab(props: any) {
     myPending,
     myWaitIndex,
     estWaitMins,
-    avgMatchDuration = 15,
+    avgMatchDuration = 20,
     requestNotify: parentRequestNotify,
     openMoodPicker,
   } = props;
@@ -99,6 +100,11 @@ export default function HomeTab(props: any) {
   const [notifyPerm, setNotifyPerm] = useState<string>('granted');
   const [localClearing, setLocalClearing] = useState<string[]>([]);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [playerFinishCountdown, setPlayerFinishCountdown] = useState<{
+    court: string;
+    secondsLeft: number;
+  } | null>(null);
+  const finishTriggeredRef = React.useRef<string | null>(null);
 
   useEffect(() => {
     const checkStandalone =
@@ -116,6 +122,71 @@ export default function HomeTab(props: any) {
     const ticker = setInterval(() => setNowMs(Date.now()), 10000);
     return () => clearInterval(ticker);
   }, []);
+
+  const executeFinishMatch = React.useCallback(
+    async (court: string, playerId?: string) => {
+      setLocalClearing((prev) => (prev.includes(court) ? prev : [...prev, court]));
+      try {
+        const res = await fetch('/api/finish', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(playerId ? { court, playerId } : { court }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data?.status === 'error' || data?.ok === false) {
+          Toast.fire({ title: data?.message || 'ไม่สามารถจบแมตช์ได้' });
+          return;
+        }
+        await refresh(false, true);
+        if (data?.autoMatched > 0) {
+          Toast.fire({ title: `เคลียร์ ${court} และจัดคิวใหม่ลงสนามอัตโนมัติแล้ว` });
+        } else {
+          Toast.fire({ title: `จบแมตช์สนาม ${court} เรียบร้อยแล้ว` });
+        }
+      } catch {
+        Toast.fire({ title: 'เกิดข้อผิดพลาดในการจบแมตช์' });
+      } finally {
+        setTimeout(() => {
+          setLocalClearing((prev) => prev.filter((c) => c !== court));
+        }, 1200);
+      }
+    },
+    [refresh]
+  );
+
+  // Cancel countdown automatically if the match was already finished externally
+  useEffect(() => {
+    if (!playerFinishCountdown) return;
+    const stillPlaying = (state?.playing || []).some(
+      (p: any) => p.court === playerFinishCountdown.court
+    );
+    if (!stillPlaying) {
+      finishTriggeredRef.current = null;
+      setPlayerFinishCountdown(null);
+    }
+  }, [state?.playing, playerFinishCountdown]);
+
+  // 10-second cancelable countdown ticker for player self-finish
+  useEffect(() => {
+    if (!playerFinishCountdown) return;
+    if (playerFinishCountdown.secondsLeft <= 0) {
+      const targetCourt = playerFinishCountdown.court;
+      if (finishTriggeredRef.current === targetCourt) return;
+      finishTriggeredRef.current = targetCourt;
+      setPlayerFinishCountdown(null);
+      executeFinishMatch(targetCourt, myProfile?.id).finally(() => {
+        finishTriggeredRef.current = null;
+      });
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setPlayerFinishCountdown((prev) =>
+        prev ? { ...prev, secondsLeft: prev.secondsLeft - 1 } : null
+      );
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [playerFinishCountdown, executeFinishMatch, myProfile?.id]);
 
   if (activeTab !== 'home') return null;
 
@@ -157,33 +228,33 @@ export default function HomeTab(props: any) {
       reverseButtons: true,
     }).then(async (r) => {
       if (!r.isConfirmed) return;
-
-      setLocalClearing((prev) => [...prev, court]);
-      try {
-        const res = await fetch('/api/finish', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ court }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || data?.status === 'error' || data?.ok === false) {
-          Toast.fire({ title: data?.message || 'ไม่สามารถจบแมตช์ได้ (ตรวจสอบสิทธิ์แอดมิน)' });
-          return;
-        }
-        await refresh(false, true);
-        if (data?.autoMatched > 0) {
-          Toast.fire({ title: `เคลียร์ ${court} และจัดคิวใหม่ลงสนามอัตโนมัติแล้ว` });
-        } else {
-          Toast.fire({ title: `เคลียร์สนาม ${court} เรียบร้อยแล้ว` });
-        }
-      } catch {
-        Toast.fire({ title: 'เกิดข้อผิดพลาดในการจบแมตช์' });
-      } finally {
-        setTimeout(() => {
-          setLocalClearing((prev) => prev.filter((c) => c !== court));
-        }, 1200);
-      }
+      await executeFinishMatch(court);
     });
+  };
+
+  const handlePlayerFinishPrompt = (court: string) => {
+    if (!myProfile?.id) return;
+    Swal.fire({
+      title: `ตัวแทนสนามยืนยันจบแมตช์?`,
+      html: `ต้องการแจ้งจบแมตช์ที่ <b class="text-blue-600">${court}</b> ใช่หรือไม่?<br/><span class="text-xs text-slate-500 mt-1.5 block">เมื่อกดยืนยัน ระบบจะเริ่ม<b>นับถอยหลัง 10 วินาที</b> ก่อนจบแมตช์จริง (สามารถกดยกเลิกได้ระหว่างนับถอยหลัง)</span>`,
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonColor: '#e11d48',
+      cancelButtonColor: '#64748b',
+      confirmButtonText: 'ยืนยัน (นับถอยหลัง 10 วิ)',
+      cancelButtonText: 'ยังก่อน',
+      reverseButtons: true,
+    }).then((r) => {
+      if (!r.isConfirmed) return;
+      finishTriggeredRef.current = null;
+      setPlayerFinishCountdown({ court, secondsLeft: 10 });
+    });
+  };
+
+  const cancelPlayerFinishCountdown = () => {
+    finishTriggeredRef.current = null;
+    setPlayerFinishCountdown(null);
+    Toast.fire({ title: 'ยกเลิกการจบแมตช์เรียบร้อย' });
   };
 
   const totalCourts = (state?.courtNames || []).length;
@@ -659,6 +730,51 @@ export default function HomeTab(props: any) {
                             </button>
                           </div>
                         )}
+
+                        {!admin &&
+                          state?.allowPlayerFinish &&
+                          myProfile?.id &&
+                          [m.p1Id, m.p2Id, m.p3Id, m.p4Id].includes(myProfile.id) && (
+                            <div className="pt-1">
+                              {playerFinishCountdown?.court === cn ? (
+                                <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-500/50 space-y-2">
+                                  <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-rose-800 dark:text-rose-200">
+                                    <span className="flex items-center gap-1.5">
+                                      <Clock className="w-3.5 h-3.5 animate-pulse" />
+                                      กำลังจบแมตช์ในอีก {playerFinishCountdown.secondsLeft} วินาที...
+                                    </span>
+                                    <span className="tabular-nums font-black text-rose-600 dark:text-rose-300">
+                                      {playerFinishCountdown.secondsLeft}s
+                                    </span>
+                                  </div>
+                                  <div className="w-full h-1.5 rounded-full bg-rose-200 dark:bg-rose-900 overflow-hidden">
+                                    <div
+                                      className="h-full bg-rose-600 dark:bg-rose-400 transition-all duration-1000 linear"
+                                      style={{
+                                        width: `${Math.max(0, (playerFinishCountdown.secondsLeft / 10) * 100)}%`,
+                                      }}
+                                    />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={cancelPlayerFinishCountdown}
+                                    className="w-full py-2 px-3 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-900 dark:text-white border border-rose-300 dark:border-rose-500/40 text-xs font-extrabold transition active:scale-95 flex items-center justify-center gap-1.5"
+                                  >
+                                    <X className="w-3.5 h-3.5 text-rose-600" />
+                                    <span>ยกเลิกการจบแมตช์</span>
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handlePlayerFinishPrompt(cn)}
+                                  className="w-full py-2.5 bg-gradient-to-r from-rose-500 to-red-600 hover:brightness-110 text-white text-xs font-extrabold rounded-xl shadow-[0_6px_14px_-4px_rgba(225,29,72,0.45)] transition active:scale-95 flex justify-center items-center gap-1.5"
+                                >
+                                  <Check className="w-3.5 h-3.5" /> จบแมตช์ (ตัวแทนสนาม)
+                                </button>
+                              )}
+                            </div>
+                          )}
                       </div>
                     ) : (
                       /* Sleek Empty Court Blueprint (Blue & White) */
@@ -1012,6 +1128,24 @@ export default function HomeTab(props: any) {
                   <div className="w-10 h-6 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-blue-400 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600" />
                 </label>
               </div>
+
+              {toggleAllowPlayerFinish && (
+                <div className="flex items-center justify-between bg-blue-50/60 dark:bg-white/[0.04] px-4 py-3 rounded-2xl border border-blue-100 dark:border-white/[0.08]">
+                  <div>
+                    <div className="text-xs font-bold text-slate-800 dark:text-slate-100">ให้สมาชิกในเกมกดจบแมตช์เอง</div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">ตัวแทนในสนามกดจบได้ พร้อมคอนเฟิร์มและนับถอยหลัง 10 วิให้ยกเลิก</div>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      className="sr-only peer"
+                      checked={Boolean(state?.allowPlayerFinish)}
+                      onChange={(e) => toggleAllowPlayerFinish(e.target.checked)}
+                    />
+                    <div className="w-10 h-6 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-blue-400 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-rose-500" />
+                  </label>
+                </div>
+              )}
 
               {toggleCheckoutReminder && (
                 <div className="flex items-center justify-between bg-blue-50/60 dark:bg-white/[0.04] px-4 py-3 rounded-2xl border border-blue-100 dark:border-white/[0.08]">

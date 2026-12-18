@@ -1,6 +1,11 @@
 import { parseScheduledCourts, runSessionAutomationTick } from '@/lib/sessionScheduler';
 import { requireSupabaseAdmin } from '@/lib/supabaseClient';
-import { getBangkokDayRange, getSessionWindowBounds, isWithinPlayWindow } from '@/lib/time';
+import {
+  formatBangkokMinuteKey,
+  getBangkokDayRange,
+  getSessionWindowBounds,
+  isWithinPlayWindow,
+} from '@/lib/time';
 import {
   normalizeMatchMode,
   type AppState,
@@ -97,6 +102,66 @@ export function isTimestampInSessionDay(
   const ms = new Date(ts).getTime();
   if (!Number.isFinite(ms)) return false;
   return ms >= sessionDayStartMs;
+}
+
+export const DEFAULT_MATCH_DURATION_MINUTES = 20;
+
+/**
+ * Computes a realistic daily average match duration (~20 min baseline) from today's End Match logs.
+ * Deduplicates 4-player rows into unique chronological matches and discounts early-session
+ * warm-up / knock-up ("น็อคลูก") matches so they don't skew wait-time estimates all night.
+ */
+export function estimateDailyAvgMatchDuration(logs: MatchLogMini[]): number {
+  const matchMap = new Map<string, { duration: number; tsMs: number }>();
+
+  for (const log of logs) {
+    const action = String(log.action ?? '').toLowerCase();
+    if (!action.includes('end') && !action.includes('finish') && !action.includes('จบ')) {
+      continue;
+    }
+    const dur = Number(log.duration ?? 0);
+    if (!Number.isFinite(dur) || dur < 5 || dur > 60) continue;
+
+    const tsStr = String(log.ts ?? '');
+    const tsMs = tsStr ? new Date(tsStr).getTime() : 0;
+    const key = log.match_group
+      ? String(log.match_group)
+      : `${String(log.court ?? '')}_${formatBangkokMinuteKey(tsStr || new Date())}`;
+
+    if (!matchMap.has(key)) {
+      matchMap.set(key, { duration: dur, tsMs: Number.isFinite(tsMs) ? tsMs : 0 });
+    }
+  }
+
+  const ordered = Array.from(matchMap.values()).sort((a, b) => a.tsMs - b.tsMs);
+  const n = ordered.length;
+
+  if (n === 0) return DEFAULT_MATCH_DURATION_MINUTES;
+
+  // Early 1-2 matches often include warm-up / knock-up time -> shrink gently toward 20-min baseline
+  if (n <= 2) {
+    const sum = ordered.reduce((acc, m) => acc + m.duration, 0);
+    const blended = (DEFAULT_MATCH_DURATION_MINUTES * 2 + sum) / (2 + n);
+    return Math.max(10, Math.min(35, Math.round(blended)));
+  }
+
+  // 3+ matches: discount initial knock-up outliers (first 2 matches > 22m) and emphasize recent pace
+  let weightedSum = 0;
+  let weightTotal = 0;
+  for (let idx = 0; idx < n; idx++) {
+    const dur = ordered[idx].duration;
+    let weight = 1.0;
+    if (idx < 2 && dur > 22) {
+      weight = 0.35; // Initial knock-up / warm-up match
+    } else if (idx >= n - 3) {
+      weight = 1.25; // Recent steady-state pace
+    }
+    weightedSum += dur * weight;
+    weightTotal += weight;
+  }
+
+  const avg = weightTotal > 0 ? weightedSum / weightTotal : DEFAULT_MATCH_DURATION_MINUTES;
+  return Math.max(10, Math.min(40, Math.round(avg)));
 }
 
 export function buildTodayPlayCountMap(logs: MatchLogMini[]): Map<string, number> {
@@ -286,6 +351,7 @@ export async function fetchFreshPublicState(options?: {
   const matchMode = normalizeMatchMode(getConfig('MatchMode'));
   const enforcePlayTime = getConfig('EnforcePlayTime') === 'true';
   const autoSessionSchedule = getConfig('AutoSessionSchedule') !== 'false';
+  const allowPlayerFinish = getConfig('AllowPlayerFinish') === 'true';
   const checkoutReminderEnabled = getConfig('CheckoutReminderEnabled') === 'true';
   const checkoutReminderLastSentAt = getConfig('CheckoutReminderLastSentAt') || null;
   const lastAutoEndAt = getConfig('LastAutoEndAt') || null;
@@ -297,15 +363,7 @@ export async function fetchFreshPublicState(options?: {
   const isWithinPlayTime = isWithinPlayWindow(playStartTime, playEndTime, now);
 
   const logs = (logsRes.data || []) as MatchLogMini[];
-  const durations = logs
-    .map((l) => Number(l.duration ?? 0))
-    .filter((d) => Number.isFinite(d) && d > 0);
-
-  let avgMatchDuration = 15;
-  if (durations.length > 0) {
-    const sum = durations.reduce((acc, d) => acc + d, 0);
-    avgMatchDuration = Math.max(5, Math.min(45, Math.round(sum / durations.length)));
-  }
+  const avgMatchDuration = estimateDailyAvgMatchDuration(logs);
 
   // Strictly count today's completed games per player from today's match_logs
   const todayPlayCounts = buildTodayPlayCountMap(logs);
@@ -386,6 +444,7 @@ export async function fetchFreshPublicState(options?: {
     autoApprove: getConfig('AutoApprove') === 'true',
     enforcePlayTime,
     autoSessionSchedule,
+    allowPlayerFinish,
     checkoutReminderEnabled,
     checkoutReminderLastSentAt,
     lastAutoEndAt,

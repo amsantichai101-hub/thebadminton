@@ -108,6 +108,7 @@ export type AppState = {
   autoApprove: boolean;
   enforcePlayTime: boolean;
   autoSessionSchedule: boolean;
+  allowPlayerFinish: boolean;
   checkoutReminderEnabled: boolean;
   checkoutReminderLastSentAt?: string | null;
   lastAutoEndAt?: string | null;

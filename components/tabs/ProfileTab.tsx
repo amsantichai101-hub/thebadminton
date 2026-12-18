@@ -62,6 +62,7 @@ export default function ProfileTab(props: any) {
     toggleAutoApprove,
     toggleEnforcePlayTime,
     toggleAutoSessionSchedule,
+    toggleAllowPlayerFinish,
     toggleCheckoutReminder,
     sendCheckoutReminderNow,
     executeAutoMatch,
@@ -525,6 +526,26 @@ export default function ProfileTab(props: any) {
                       onChange={(e) => toggleAutoSessionSchedule(e.target.checked)}
                     />
                     <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500" />
+                  </label>
+                </div>
+              )}
+
+              {toggleAllowPlayerFinish && (
+                <div className="border-t border-slate-800/80 pt-4 flex justify-between items-center gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-white">ให้สมาชิกในเกมกดจบแมตช์เอง (AllowPlayerFinish)</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      อนุญาตให้ผู้เล่นที่อยู่ในสนามนั้นกดเป็นตัวแทนจบแมตช์ได้เอง โดยมีหน้าต่างยืนยันและนับถอยหลัง 10 วินาทีให้กดยกเลิกได้
+                    </div>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      className="sr-only peer"
+                      checked={Boolean(state?.allowPlayerFinish)}
+                      onChange={(e) => toggleAllowPlayerFinish(e.target.checked)}
+                    />
+                    <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-rose-500" />
                   </label>
                 </div>
               )}

@@ -75,7 +75,7 @@ export default function FocusMode(props: any) {
     refresh,
     globalPreview,
     previewQueue,
-    avgMatchDuration = 15,
+    avgMatchDuration = 20,
     theme,
     toggleTheme,
     toggleAutoMatch,
