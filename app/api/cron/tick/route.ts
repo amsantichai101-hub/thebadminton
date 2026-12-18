@@ -19,6 +19,7 @@ async function handleTick(req: Request) {
     if (
       result.stagedNormalized > 0 ||
       result.autoFinishedCourts.length > 0 ||
+      result.autoAddedCourts.length > 0 ||
       result.reminderSent
     ) {
       invalidateStateCache();

@@ -367,6 +367,16 @@ export async function POST(req: Request) {
       }
     }
 
+    // If Admin explicitly overrode a returning player's skill while adding them manually, persist it
+    let finalSkill = Number(rpcRes.skill ?? sanitizedSkill);
+    if (isAdmin && body?.overrideSkill === true && rpcRes.id) {
+      finalSkill = sanitizedSkill;
+      await Promise.all([
+        s.from('player_queue').update({ skill: sanitizedSkill }).eq('id', String(rpcRes.id)),
+        s.from('player_registry').update({ latest_skill: sanitizedSkill }).eq('id', String(rpcRes.id)),
+      ]);
+    }
+
     invalidateStateCache();
 
     let autoMatched = 0;
@@ -384,7 +394,7 @@ export async function POST(req: Request) {
       ok: true,
       id: rpcRes.id,
       name: rpcRes.name,
-      skill: Number(rpcRes.skill ?? sanitizedSkill),
+      skill: finalSkill,
       type: rpcRes.type ?? (isGuest ? 'Guest' : 'Emp'),
       queueStatus: effectiveQueueStatus,
       isReturning: Boolean(rpcRes.is_returning),

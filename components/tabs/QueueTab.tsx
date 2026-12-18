@@ -42,6 +42,7 @@ export default function QueueTab(props: any) {
     handleAdminCheckout,
     handleApproveProcess,
     handleRejectPlayer,
+    openAddMember,
   } = props;
 
   if (activeTab !== 'queue') return null;
@@ -112,27 +113,40 @@ export default function QueueTab(props: any) {
           </button>
         </div>
 
-        {/* Search Bar */}
-        <div className="relative">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-blue-400 pointer-events-none" />
-          <input
-            type="text"
-            placeholder={
-              queueSubTab === 'waiting'
-                ? 'ค้นหาชื่อหรือรหัสพนักงานในคิว...'
-                : 'ค้นหาชื่อหรือรหัสผู้รออนุมัติ...'
-            }
-            value={currentSearch}
-            onChange={(e) => setCurrentSearch(e.target.value)}
-            className="w-full pl-10 pr-9 py-2.5 apple-glass rounded-2xl text-sm outline-none text-slate-900 dark:text-white placeholder:text-slate-400 focus:ring-2 focus:ring-blue-500/60 transition"
-          />
-          {currentSearch && (
+        {/* Search Bar + Admin Quick Add Member */}
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-blue-400 pointer-events-none" />
+            <input
+              type="text"
+              placeholder={
+                queueSubTab === 'waiting'
+                  ? 'ค้นหาชื่อหรือรหัสพนักงานในคิว...'
+                  : 'ค้นหาชื่อหรือรหัสผู้รออนุมัติ...'
+              }
+              value={currentSearch}
+              onChange={(e) => setCurrentSearch(e.target.value)}
+              className="w-full pl-10 pr-9 py-2.5 apple-glass rounded-2xl text-sm outline-none text-slate-900 dark:text-white placeholder:text-slate-400 focus:ring-2 focus:ring-blue-500/60 transition"
+            />
+            {currentSearch && (
+              <button
+                onClick={() => setCurrentSearch('')}
+                aria-label="ล้างคำค้นหา"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-blue-50 dark:bg-slate-800 text-slate-500 hover:text-slate-700 dark:text-slate-400 flex items-center justify-center"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          {admin && openAddMember && (
             <button
-              onClick={() => setCurrentSearch('')}
-              aria-label="ล้างคำค้นหา"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-blue-50 dark:bg-slate-800 text-slate-500 hover:text-slate-700 dark:text-slate-400 flex items-center justify-center"
+              type="button"
+              onClick={openAddMember}
+              title="เพิ่มสมาชิกเก่า/ใหม่ให้คนที่ไม่มีมือถือ"
+              className="shrink-0 px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-blue-600 to-sky-500 hover:brightness-110 text-white text-xs font-extrabold shadow-sm active:scale-95 transition flex items-center gap-1.5"
             >
-              <X className="w-3.5 h-3.5" />
+              <UserPlus className="w-4 h-4" />
+              <span className="hidden sm:inline">เพิ่มสมาชิก</span>
             </button>
           )}
         </div>

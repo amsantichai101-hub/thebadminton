@@ -32,6 +32,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Lock,
+  BookOpen,
 } from 'lucide-react'
 
 import HomeTab from '@/components/tabs/HomeTab'
@@ -43,6 +44,13 @@ import { BadmintonBackdrop } from '@/components/ShuttlecockIcon'
 import MoodPickerModal from '@/components/MoodPickerModal'
 import SmartCheckInModal from '@/components/SmartCheckInModal'
 import SmartSignOutModal from '@/components/SmartSignOutModal'
+import AdminAddMemberModal from '@/components/AdminAddMemberModal'
+import CourtManagerModal from '@/components/CourtManagerModal'
+import AppGuideModal, {
+  INTERACTIVE_TOUR_STEPS,
+  InteractiveGuideBar,
+  type GuideActionId,
+} from '@/components/AppGuideModal'
 import { getSkillTheme, formatSkillValue } from '@/lib/skillTheme'
 
 const APP_VERSION = '3.0.0'
@@ -56,6 +64,7 @@ const REALTIME_TABLES = [
 
 const EMPTY_STATE: AppState = {
   courtNames: [],
+  scheduledCourts: [],
   announcement: '',
   autoMatch: false,
   globalShowPreview: true,
@@ -248,7 +257,9 @@ export default function Home() {
   }>({ title: '', body: '', visible: false })
 
   const [isCourtManagerOpen, setIsCourtManagerOpen] = useState(false)
-  const [newCourtName, setNewCourtName] = useState('')
+  const [isAddMemberModalOpen, setIsAddMemberModalOpen] = useState(false)
+  const [isGuideModalOpen, setIsGuideModalOpen] = useState(false)
+  const [tourStepIndex, setTourStepIndex] = useState<number | null>(null)
 
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false)
   const [adminPinInput, setAdminPinInput] = useState('')
@@ -964,26 +975,36 @@ export default function Home() {
     triggerNotification,
   ])
 
-  // Exact session boundary auto-refresh: trigger right when PlayStartTime or PlayEndTime arrives
+  // Exact session & scheduled-court boundary auto-refresh:
+  // triggers right when PlayStartTime, PlayEndTime, or a ScheduledCourt activation time arrives
   useEffect(() => {
-    if (!hasRealState || !state?.autoSessionSchedule) return
-    if ((state.playing || []).length === 0) return
+    if (!hasRealState || !state) return
 
     const nowMs = Date.now()
-    let targetMs: number | null = null
+    const candidates: number[] = []
 
-    if (state.isBeforePlayStart && state.sessionStartIso) {
-      const startMs = new Date(state.sessionStartIso).getTime()
-      if (Number.isFinite(startMs) && startMs > nowMs) targetMs = startMs + 1500
-    } else if (!state.isAfterPlayEnd && state.sessionEndIso) {
-      const endMs = new Date(state.sessionEndIso).getTime()
-      if (Number.isFinite(endMs) && endMs > nowMs) targetMs = endMs + 1500
+    if (state.autoSessionSchedule && (state.playing || []).length > 0) {
+      if (state.isBeforePlayStart && state.sessionStartIso) {
+        const startMs = new Date(state.sessionStartIso).getTime()
+        if (Number.isFinite(startMs) && startMs > nowMs) candidates.push(startMs + 1500)
+      } else if (!state.isAfterPlayEnd && state.sessionEndIso) {
+        const endMs = new Date(state.sessionEndIso).getTime()
+        if (Number.isFinite(endMs) && endMs > nowMs) candidates.push(endMs + 1500)
+      }
     }
 
-    if (!targetMs) return
-    const delay = targetMs - nowMs
-    // Only schedule timer if boundary is within 3 hours
-    if (delay <= 0 || delay > 3 * 60 * 60 * 1000) return
+    for (const sc of state.scheduledCourts || []) {
+      const actMs = new Date(sc.activateIso).getTime()
+      if (Number.isFinite(actMs) && actMs > nowMs) {
+        candidates.push(actMs + 1500)
+      }
+    }
+
+    if (candidates.length === 0) return
+    const earliestMs = Math.min(...candidates)
+    const delay = earliestMs - nowMs
+    // Only schedule timer if boundary is within 4 hours
+    if (delay <= 0 || delay > 4 * 60 * 60 * 1000) return
 
     const t = setTimeout(() => {
       refresh(false, true)
@@ -991,12 +1012,7 @@ export default function Home() {
     return () => clearTimeout(t)
   }, [
     hasRealState,
-    state?.autoSessionSchedule,
-    state?.isBeforePlayStart,
-    state?.isAfterPlayEnd,
-    state?.sessionStartIso,
-    state?.sessionEndIso,
-    state?.playing?.length,
+    state,
     refresh,
   ])
 
@@ -1559,12 +1575,85 @@ export default function Home() {
 
   const openCourtManager = () => setIsCourtManagerOpen(true)
 
-  const handleAddCourt = async () => {
-    const trimmed = newCourtName.trim()
-    if (!trimmed) return
-    const currentCourts = [...(state?.courtNames || []), trimmed]
-    const ok = await saveConfigKey('Courts', currentCourts.join(', '), `เพิ่มสนาม ${trimmed} แล้ว`)
-    if (ok) setNewCourtName('')
+  const handleAddCourt = async (courtNameInput: string): Promise<boolean> => {
+    const trimmed = courtNameInput.trim()
+    if (!trimmed) return false
+    const existing = state?.courtNames || []
+    if (existing.some((c) => c.toLowerCase() === trimmed.toLowerCase())) {
+      Toast.fire({ title: `สนาม ${trimmed} มีอยู่แล้ว` })
+      return false
+    }
+    const currentCourts = [...existing, trimmed]
+    const data = await saveConfigKey('Courts', currentCourts.join(', '), `เพิ่มสนาม ${trimmed} แล้ว`)
+    if (data?.autoMatched > 0) {
+      Toast.fire({ title: `เพิ่ม ${trimmed} และปล่อยคิวลงสนามอัตโนมัติ ${data.autoMatched} คอร์ทแล้ว` })
+    }
+    return Boolean(data)
+  }
+
+  const handleScheduleCourt = async (
+    courtName: string,
+    activateAt: string
+  ): Promise<{ ok: boolean; message?: string }> => {
+    try {
+      const res = await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'schedule_court', courtName, activateAt }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data?.ok === false) {
+        return { ok: false, message: data?.message || 'ตั้งเวลาเพิ่มสนามไม่สำเร็จ' }
+      }
+      await refresh(false, true)
+      Toast.fire({ title: data?.message || `ตั้งเวลาเพิ่ม ${courtName} เวลา ${activateAt} น. แล้ว` })
+      return { ok: true }
+    } catch {
+      return { ok: false, message: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ' }
+    }
+  }
+
+  const handleRemoveScheduledCourt = async (id: string) => {
+    try {
+      const res = await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'remove_scheduled_court', id }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data?.ok === false) {
+        Toast.fire({ title: data?.message || 'ยกเลิกไม่สำเร็จ' })
+        return
+      }
+      await refresh(false, true)
+      Toast.fire({ title: 'ยกเลิกการตั้งเวลาเพิ่มสนามแล้ว' })
+    } catch {
+      Toast.fire({ title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ' })
+    }
+  }
+
+  const handleActivateScheduledCourt = async (id: string) => {
+    try {
+      const res = await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'activate_scheduled_court', id }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data?.ok === false) {
+        Toast.fire({ title: data?.message || 'เปิดสนามไม่สำเร็จ' })
+        return
+      }
+      await refresh(false, true)
+      Toast.fire({
+        title:
+          data?.autoMatched > 0
+            ? `เปิด ${data.courtName} และปล่อยคิวลงสนามอัตโนมัติแล้ว!`
+            : data?.message || 'เปิดใช้งานสนามทันทีเรียบร้อย',
+      })
+    } catch {
+      Toast.fire({ title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ' })
+    }
   }
 
   const handleRemoveCourt = async (courtToRemove: string) => {
@@ -2000,74 +2089,59 @@ export default function Home() {
   }
 
   const openAddMember = () => {
-    Swal.fire({
-      title: 'เพิ่มสมาชิกเข้าคิวทันที',
-      html: `
-        <div class="flex flex-col gap-3 text-left">
-          <div><label class="text-[10px] font-bold text-slate-500 mb-1 block uppercase">Employee No.</label><input id="amID" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="12345 (เว้นว่างเพื่อออกรหัส Guest อัตโนมัติ)"></div>
-          <div><label class="text-[10px] font-bold text-slate-500 mb-1 block uppercase">Display Name</label><input id="amName" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="ชื่อเล่น"></div>
-          <div><label class="text-[10px] font-bold text-slate-500 mb-1 block uppercase">Skill Level</label>
-            <select id="amSkill" class="w-full p-2.5 border border-slate-300 rounded-lg shadow-inner text-sm focus:ring-2 focus:ring-blue-500 outline-none">
-              <option value="1">1 (มือใหม่แกะกล่อง)</option>
-              <option value="1.5">1.5</option>
-              <option value="2" selected>2 (มือใหม่เริ่มมีทรง)</option>
-              <option value="2.5">2.5</option>
-              <option value="3">3 (มือกลาง มีพื้นฐาน)</option>
-              <option value="3.5">3.5</option>
-              <option value="4">4 (มือตึง สายคุมเกมส์)</option>
-              <option value="4.5">4.5</option>
-              <option value="5">5 (มือปีศาจ)</option>
-            </select>
-          </div>
-        </div>
-      `,
-      showCancelButton: true,
-      confirmButtonText: 'เพิ่มเข้าคิว',
-      cancelButtonText: 'ยกเลิก',
-      confirmButtonColor: '#2563eb',
-      preConfirm: () => {
-        const id = (document.getElementById('amID') as HTMLInputElement).value.trim().replace(/^0+/, '')
-        const name = (document.getElementById('amName') as HTMLInputElement).value.trim()
-        if (!name) {
-          Swal.showValidationMessage('กรุณากรอกชื่อเล่น')
-          return false
-        }
-        return {
-          id,
-          name,
-          skill: Number((document.getElementById('amSkill') as HTMLSelectElement).value),
-          isGuest: !id,
-          autoApprove: true,
-        }
-      },
-    }).then(async (r) => {
-      if (!r.isConfirmed || !r.value) return
-      setIsGlobalProcessing(true)
-      try {
-        const res = await fetch('/api/checkin', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(r.value),
-        })
-        const data = await res.json().catch(() => ({}))
-        if (!res.ok || data?.ok === false) {
-          Toast.fire({ title: data?.message || 'เพิ่มสมาชิกไม่สำเร็จ' })
-          return
-        }
-        const addedQueueStatus = data?.queueStatus || data?.status
-        if (addedQueueStatus === 'pending' && data?.id) {
-          await fetch('/api/approve', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ id: data.id }),
-          })
-        }
-        await refresh(false, true)
-        Toast.fire({ title: 'เพิ่มสมาชิกและนำเข้าคิวเรียบร้อย' })
-      } finally {
-        setIsGlobalProcessing(false)
-      }
-    })
+    setIsAddMemberModalOpen(true)
+  }
+
+  const startInteractiveTour = () => {
+    setTourStepIndex(0)
+    handleTabClick(INTERACTIVE_TOUR_STEPS[0].tab)
+  }
+
+  const moveTourStep = (nextIndex: number) => {
+    if (nextIndex < 0 || nextIndex >= INTERACTIVE_TOUR_STEPS.length) {
+      setTourStepIndex(null)
+      return
+    }
+    setTourStepIndex(nextIndex)
+    handleTabClick(INTERACTIVE_TOUR_STEPS[nextIndex].tab)
+  }
+
+  const handleGuideAction = (action: GuideActionId) => {
+    switch (action) {
+      case 'open-checkin':
+        setIsCheckInModalOpen(true)
+        break
+      case 'open-signout':
+        setIsSignOutModalOpen(true)
+        break
+      case 'go-home':
+        handleTabClick('home')
+        break
+      case 'go-queue':
+        handleTabClick('queue')
+        break
+      case 'go-notifications':
+        handleTabClick('notifications')
+        break
+      case 'go-profile':
+        handleTabClick('profile')
+        break
+      case 'open-admin-login':
+        auth()
+        break
+      case 'open-add-member':
+        setIsAddMemberModalOpen(true)
+        break
+      case 'open-court-manager':
+        setIsCourtManagerOpen(true)
+        break
+      case 'open-live-board':
+        setFullscreen(true)
+        break
+      case 'start-tour':
+        startInteractiveTour()
+        break
+    }
   }
 
   // Modal-based Admin Auth (HttpOnly signed cookie, works cleanly on mobile PWA)
@@ -2605,6 +2679,8 @@ export default function Home() {
     openCheckIn,
     openSignOut,
     openAddMember,
+    openGuide: () => setIsGuideModalOpen(true),
+    startInteractiveTour,
     auth,
     logout,
     openAdminEditPlayer,
@@ -2757,6 +2833,16 @@ export default function Home() {
 
           <div className="flex items-center gap-1.5 shrink-0">
             <button
+              onClick={() => setIsGuideModalOpen(true)}
+              aria-label="เปิดคู่มือและความสามารถแอป"
+              title="คู่มือ ความสามารถแอป & Logic จับคู่"
+              className="h-9 px-2.5 sm:px-3 rounded-xl bg-white hover:bg-blue-50 dark:bg-white/[0.07] dark:hover:bg-white/[0.12] border border-blue-200/80 dark:border-white/[0.1] text-blue-800 dark:text-sky-200 text-xs font-bold transition active:scale-95 flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+            >
+              <BookOpen className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+              <span className="hidden sm:inline">คู่มือ</span>
+            </button>
+
+            <button
               onClick={() => setFullscreen(true)}
               aria-label="เปิดหน้าจอ Live Board"
               title="Live Board (เต็มจอสำหรับทีวี/แท็บเล็ต)"
@@ -2889,71 +2975,17 @@ export default function Home() {
         </div>
       )}
 
-      {/* Court Manager Modal */}
-      {isCourtManagerOpen && (
-        <div
-          className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4"
-          onClick={() => setIsCourtManagerOpen(false)}
-        >
-          <div
-            className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800 animate-in zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-5 py-4 border-b border-blue-100 dark:border-slate-800 flex justify-between items-center bg-blue-50/70 dark:bg-slate-900">
-              <h3 className="font-extrabold text-base text-slate-900 dark:text-white flex items-center gap-2">
-                <Settings className="w-5 h-5 text-blue-600 dark:text-sky-400" /> จัดการสนาม
-              </h3>
-              <button
-                onClick={() => setIsCourtManagerOpen(false)}
-                aria-label="ปิดหน้าต่างจัดการสนาม"
-                className="w-8 h-8 rounded-full bg-slate-200/80 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-300/80 dark:hover:bg-slate-700 transition active:scale-95"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-5">
-              <div className="flex gap-2 mb-4">
-                <input
-                  type="text"
-                  value={newCourtName}
-                  onChange={(e) => setNewCourtName(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleAddCourt()}
-                  placeholder="ชื่อสนาม (เช่น Court 5)"
-                  className="flex-1 px-3.5 py-2.5 border border-slate-300 dark:border-slate-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400"
-                />
-                <button
-                  onClick={handleAddCourt}
-                  className="bg-blue-600 hover:bg-blue-700 text-white px-4 rounded-xl font-bold text-sm shadow-sm active:scale-95 transition flex items-center gap-1"
-                >
-                  <Plus className="w-4 h-4" /> เพิ่ม
-                </button>
-              </div>
-              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                {(state?.courtNames || []).length === 0 ? (
-                  <div className="text-center text-xs text-slate-400 py-6">ยังไม่มีสนามในระบบ</div>
-                ) : null}
-                {(state?.courtNames || []).map((c) => (
-                  <div
-                    key={c}
-                    className="flex justify-between items-center bg-blue-50/60 dark:bg-slate-800/70 px-3.5 py-2.5 rounded-xl border border-blue-100 dark:border-slate-700/70"
-                  >
-                    <span className="font-bold text-sm text-slate-800 dark:text-slate-100 flex items-center gap-2">
-                      <MapPin className="w-4 h-4 text-blue-600 dark:text-sky-400" /> {c}
-                    </span>
-                    <button
-                      onClick={() => handleRemoveCourt(c)}
-                      aria-label={`ลบสนาม ${c}`}
-                      className="bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 p-2 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-900/60 transition active:scale-95"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Court Manager Modal (Immediate + Scheduled Auto-Add Courts) */}
+      <CourtManagerModal
+        isOpen={isCourtManagerOpen}
+        onClose={() => setIsCourtManagerOpen(false)}
+        state={state}
+        onAddCourtNow={handleAddCourt}
+        onRemoveCourt={handleRemoveCourt}
+        onScheduleCourt={handleScheduleCourt}
+        onRemoveScheduledCourt={handleRemoveScheduledCourt}
+        onActivateScheduledCourt={handleActivateScheduledCourt}
+      />
 
       {/* Stale Session Modal */}
       {showStaleSessionModal && (
@@ -3072,6 +3104,32 @@ export default function Home() {
           Toast.fire({ title: `นำ ${signedOutName} ออกจากคิวเรียบร้อย` })
         }}
       />
+
+      <AdminAddMemberModal
+        isOpen={isAddMemberModalOpen}
+        onClose={() => setIsAddMemberModalOpen(false)}
+        state={state}
+        onMemberAdded={async () => {
+          await refresh(false, true)
+        }}
+      />
+
+      <AppGuideModal
+        isOpen={isGuideModalOpen}
+        onClose={() => setIsGuideModalOpen(false)}
+        state={state}
+        admin={admin}
+        onTriggerAction={handleGuideAction}
+      />
+
+      {tourStepIndex !== null && !fullscreen && (
+        <InteractiveGuideBar
+          stepIndex={tourStepIndex}
+          onPrev={() => moveTourStep(tourStepIndex - 1)}
+          onNext={() => moveTourStep(tourStepIndex + 1)}
+          onClose={() => setTourStepIndex(null)}
+        />
+      )}
 
       <MoodPickerModal
         isOpen={isMoodPickerOpen}

@@ -1,5 +1,6 @@
 import { requireSupabaseAdmin } from '@/lib/supabaseClient';
 import { getBangkokDayRange, getSessionWindowBounds } from '@/lib/time';
+import type { ScheduledCourt } from '@/lib/types';
 import {
   sendCheckoutReminderNotifications,
   sendSessionEndNotifications,
@@ -17,9 +18,34 @@ export type SessionTickResult = {
   ran: boolean;
   stagedNormalized: number;
   autoFinishedCourts: string[];
+  autoAddedCourts: string[];
   reminderSent: boolean;
   reminderSummary?: PushSendSummary;
 };
+
+export function parseScheduledCourts(raw?: string | null): ScheduledCourt[] {
+  if (!raw || typeof raw !== 'string') return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out: ScheduledCourt[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const id = String(rec.id || '').trim();
+      const courtName = String(rec.courtName || '').trim();
+      const activateAt = String(rec.activateAt || '').trim();
+      const activateIso = String(rec.activateIso || '').trim();
+      const createdAt = String(rec.createdAt || new Date().toISOString()).trim();
+      if (!id || !courtName || !activateAt || !activateIso) continue;
+      if (Number.isNaN(new Date(activateIso).getTime())) continue;
+      out.push({ id, courtName, activateAt, activateIso, createdAt });
+    }
+    return out.sort((a, b) => a.activateIso.localeCompare(b.activateIso));
+  } catch {
+    return [];
+  }
+}
 
 export function parseManualStartedCourts(raw?: string | null): Record<string, string> {
   if (!raw || typeof raw !== 'string') return {};
@@ -198,6 +224,7 @@ export async function runSessionAutomationTick(options?: {
       ran: false,
       stagedNormalized: 0,
       autoFinishedCourts: [],
+      autoAddedCourts: [],
       reminderSent: false,
     };
   }
@@ -217,6 +244,9 @@ export async function runSessionAutomationTick(options?: {
         .from('system_config')
         .select('key, value')
         .in('key', [
+          'Courts',
+          'ScheduledCourts',
+          'AutoMatch',
           'PlayStartTime',
           'PlayEndTime',
           'AutoSessionSchedule',
@@ -235,6 +265,7 @@ export async function runSessionAutomationTick(options?: {
         ran: false,
         stagedNormalized: 0,
         autoFinishedCourts: [],
+        autoAddedCourts: [],
         reminderSent: false,
       };
     }
@@ -257,8 +288,56 @@ export async function runSessionAutomationTick(options?: {
 
     let stagedNormalized = 0;
     const autoFinishedCourts: string[] = [];
+    const autoAddedCourts: string[] = [];
     let reminderSent = false;
     let reminderSummary: PushSendSummary | undefined;
+
+    // 0) Scheduled Courts: auto-add any scheduled court whose activation time has arrived
+    const scheduledCourts = parseScheduledCourts(cfg.get('ScheduledCourts'));
+    if (scheduledCourts.length > 0) {
+      const dueCourts = scheduledCourts.filter(
+        (sc) => new Date(sc.activateIso).getTime() <= now.getTime()
+      );
+      if (dueCourts.length > 0) {
+        const remainingScheduled = scheduledCourts.filter(
+          (sc) => new Date(sc.activateIso).getTime() > now.getTime()
+        );
+        const existingCourts = (cfg.get('Courts') || 'Court 1, Court 2')
+          .split(',')
+          .map((c) => c.trim())
+          .filter(Boolean);
+        const existingLower = new Set(existingCourts.map((c) => c.toLowerCase()));
+        const nextCourts = [...existingCourts];
+
+        for (const sc of dueCourts) {
+          if (!existingLower.has(sc.courtName.toLowerCase())) {
+            nextCourts.push(sc.courtName);
+            existingLower.add(sc.courtName.toLowerCase());
+            autoAddedCourts.push(sc.courtName);
+          }
+        }
+
+        const upserts: Array<{ key: string; value: string }> = [
+          { key: 'ScheduledCourts', value: JSON.stringify(remainingScheduled) },
+        ];
+        if (autoAddedCourts.length > 0) {
+          upserts.push({ key: 'Courts', value: nextCourts.join(', ') });
+        }
+
+        const { error: schedUpdErr } = await s
+          .from('system_config')
+          .upsert(upserts, { onConflict: 'key' });
+
+        if (!schedUpdErr && autoAddedCourts.length > 0 && cfg.get('AutoMatch') === 'true') {
+          try {
+            const { runServerAutoMatch } = await import('@/lib/autoMatch');
+            await runServerAutoMatch();
+          } catch (autoErr) {
+            console.error('[sessionScheduler] AutoMatch after scheduled court add failed:', autoErr);
+          }
+        }
+      }
+    }
 
     // 1) Before PlayStartTime: ensure non-manually-started matches placed today wait at PlayStartTime
     if (autoSessionSchedule && bounds.valid && bounds.isBeforeStart && activeCourts.length > 0) {
@@ -386,6 +465,7 @@ export async function runSessionAutomationTick(options?: {
       ran: true,
       stagedNormalized,
       autoFinishedCourts,
+      autoAddedCourts,
       reminderSent,
       reminderSummary,
     };

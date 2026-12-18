@@ -1,4 +1,4 @@
-import { runSessionAutomationTick } from '@/lib/sessionScheduler';
+import { parseScheduledCourts, runSessionAutomationTick } from '@/lib/sessionScheduler';
 import { requireSupabaseAdmin } from '@/lib/supabaseClient';
 import { getBangkokDayRange, getSessionWindowBounds, isWithinPlayWindow } from '@/lib/time';
 import {
@@ -289,6 +289,7 @@ export async function fetchFreshPublicState(options?: {
   const checkoutReminderEnabled = getConfig('CheckoutReminderEnabled') === 'true';
   const checkoutReminderLastSentAt = getConfig('CheckoutReminderLastSentAt') || null;
   const lastAutoEndAt = getConfig('LastAutoEndAt') || null;
+  const scheduledCourts = parseScheduledCourts(getConfig('ScheduledCourts'));
 
   const now = new Date();
   const nowMs = now.getTime();
@@ -377,6 +378,7 @@ export async function fetchFreshPublicState(options?: {
 
   return {
     courtNames: effectiveCourtNames,
+    scheduledCourts,
     announcement: getConfig('Announcement') || '',
     autoMatch: getConfig('AutoMatch') === 'true',
     globalShowPreview: getConfig('GlobalShowPreview') !== 'false',

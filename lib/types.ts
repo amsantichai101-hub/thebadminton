@@ -88,8 +88,19 @@ export type PlayerTodayStats = {
   totalMinutes: number;
 };
 
+export type ScheduledCourt = {
+  id: string;
+  courtName: string;
+  /** HH:MM in Asia/Bangkok timezone */
+  activateAt: string;
+  /** Exact UTC ISO timestamp when this court activates automatically */
+  activateIso: string;
+  createdAt: string;
+};
+
 export type AppState = {
   courtNames: string[];
+  scheduledCourts?: ScheduledCourt[];
   announcement: string;
   autoMatch: boolean;
   globalShowPreview: boolean;

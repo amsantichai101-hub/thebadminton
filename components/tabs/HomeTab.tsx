@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   Sparkles,
   SmilePlus,
+  UserPlus,
 } from 'lucide-react';
 import React, { useState, useEffect } from 'react';
 import Swal from 'sweetalert2';
@@ -68,6 +69,8 @@ export default function HomeTab(props: any) {
     cancelManualMatch,
     openCheckIn,
     openSignOut,
+    openAddMember,
+    openCourtManager,
     myProfile,
     getMySkillLevel,
     getSkillName,
@@ -414,7 +417,7 @@ export default function HomeTab(props: any) {
 
       {/* 1. Active Courts */}
       <section>
-        <div className="flex items-center justify-between mb-3 px-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 px-0.5">
           <h2 className="font-extrabold text-[15px] text-slate-900 dark:text-white flex items-center gap-2.5 tracking-tight">
             <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-600 to-sky-500 text-white flex items-center justify-center shadow-[0_6px_14px_-4px_rgba(37,99,235,0.55),inset_0_1px_0_rgba(255,255,255,0.4)]">
               <ShuttlecockIcon className="w-4 h-4" />
@@ -424,6 +427,21 @@ export default function HomeTab(props: any) {
               {activeCourtsCount}
             </span>
           </h2>
+          {(state?.scheduledCourts || []).length > 0 && (
+            <button
+              type="button"
+              onClick={() => admin && openCourtManager && openCourtManager()}
+              className={`inline-flex items-center gap-1.5 text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-400/35 ${
+                admin ? 'hover:bg-amber-100 cursor-pointer' : 'cursor-default'
+              }`}
+            >
+              <Clock className="w-3 h-3" />
+              <span>
+                +{state.scheduledCourts[0].courtName} เวลา {state.scheduledCourts[0].activateAt} น.
+                {state.scheduledCourts.length > 1 ? ` (+${state.scheduledCourts.length - 1})` : ''}
+              </span>
+            </button>
+          )}
         </div>
 
         {totalCourts === 0 ? (
@@ -1010,6 +1028,29 @@ export default function HomeTab(props: any) {
                     />
                     <div className="w-10 h-6 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-blue-400 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-sky-500" />
                   </label>
+                </div>
+              )}
+
+              {(openAddMember || openCourtManager) && (
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  {openAddMember && (
+                    <button
+                      type="button"
+                      onClick={openAddMember}
+                      className="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" /> เพิ่มสมาชิกแทน
+                    </button>
+                  )}
+                  {openCourtManager && (
+                    <button
+                      type="button"
+                      onClick={openCourtManager}
+                      className="py-2.5 px-3 rounded-xl bg-white hover:bg-blue-50 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-800 dark:text-slate-100 border border-blue-200/80 dark:border-white/[0.1] text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
+                    >
+                      <Settings className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" /> จัดการ/ตั้งเวลาคอร์ท
+                    </button>
+                  )}
                 </div>
               )}
             </div>

@@ -21,6 +21,8 @@ import {
   Trophy,
   BellRing,
   CalendarDays,
+  BookOpen,
+  Compass,
 } from 'lucide-react';
 import {
   getSkillTheme,
@@ -78,6 +80,8 @@ export default function ProfileTab(props: any) {
     updateMyMood,
     clearMyMood,
     isSavingMood,
+    openGuide,
+    startInteractiveTour,
   } = props;
 
   if (activeTab !== 'profile') return null;
@@ -338,6 +342,45 @@ export default function ProfileTab(props: any) {
         </>
       )}
 
+      {/* App Capabilities, Matchmaking Logic & Guide Mode Card */}
+      {openGuide && (
+        <section className="apple-glass rounded-3xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-600 to-sky-500 text-white flex items-center justify-center shrink-0 shadow-sm">
+              <BookOpen className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-extrabold text-sm text-slate-900 dark:text-white leading-tight">
+                คู่มือ & ความสามารถแอปทั้งหมด
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                ดูฟีเจอร์ครบทุกส่วน, Logic จับคู่ 8 โหมด และโหมดไกด์ทีละขั้น
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {startInteractiveTour && (
+              <button
+                type="button"
+                onClick={startInteractiveTour}
+                className="px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 text-blue-700 dark:text-sky-300 border border-blue-200/80 dark:border-blue-400/30 text-xs font-bold flex items-center gap-1.5 transition active:scale-95"
+              >
+                <Compass className="w-3.5 h-3.5" />
+                <span>ทัวร์หน้าจอ</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openGuide}
+              className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm transition active:scale-95 flex items-center gap-1.5"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>เปิดคู่มือ</span>
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* Admin Console (Midnight Sapphire Accent) */}
       <section className="bg-[#0b1730] dark:bg-[#0a1428] text-slate-100 rounded-3xl p-5 shadow-lg border border-blue-900/60">
         <div className="flex items-center justify-between mb-4">
@@ -587,7 +630,7 @@ export default function ProfileTab(props: any) {
                 onClick={openAddMember}
                 className="bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold py-3 rounded-xl flex items-center justify-center gap-1.5 border border-slate-700/80 transition active:scale-95"
               >
-                <Plus className="w-4 h-4 text-sky-400" /> เพิ่มสมาชิก
+                <Plus className="w-4 h-4 text-sky-400" /> เพิ่มสมาชิก (เก่า/ใหม่)
               </button>
 
               <button
@@ -595,6 +638,11 @@ export default function ProfileTab(props: any) {
                 className="bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold py-3 rounded-xl flex items-center justify-center gap-1.5 border border-slate-700/80 transition active:scale-95"
               >
                 <Settings className="w-4 h-4 text-sky-400" /> จัดการสนาม
+                {(state?.scheduledCourts || []).length > 0 && (
+                  <span className="bg-amber-500 text-slate-950 text-[10px] font-black px-1.5 py-0.5 rounded-full leading-none">
+                    +{state.scheduledCourts.length}
+                  </span>
+                )}
               </button>
 
               <button

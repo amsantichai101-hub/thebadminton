@@ -222,3 +222,47 @@ export function isWithinPlayWindow(
   // Overnight wrap-around (e.g. 21:00 -> 01:30)
   return curMin >= startMin || curMin <= endMin;
 }
+
+/**
+ * Resolves a Bangkok HH:MM target time for scheduling a court addition.
+ * Supports overnight scheduling (e.g. scheduling 00:30 while it is currently 22:30).
+ */
+export function resolveScheduledActivateIso(
+  hhmm: string,
+  now: Date = new Date()
+): { valid: boolean; isPast: boolean; activateAt: string; activateIso: string } {
+  const trimmed = String(hhmm || '').trim();
+  const targetMin = parseHHMM(trimmed);
+  if (targetMin === null) {
+    return { valid: false, isPast: true, activateAt: trimmed, activateIso: '' };
+  }
+
+  const todayStr = getBangkokDateStr(now);
+  const parts = bangkokTimeFormatter.formatToParts(now);
+  const rawHour = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+  const hour = rawHour === 24 ? 0 : rawHour;
+  const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+  const curMin = hour * 60 + minute;
+
+  let targetDate = buildBangkokDate(todayStr, trimmed);
+  if (targetDate.getTime() <= now.getTime()) {
+    // Allow evening -> post-midnight overnight scheduling (e.g. 20:00 scheduling 00:30)
+    if (curMin >= 18 * 60 && targetMin <= 5 * 60) {
+      targetDate = buildBangkokDate(addDaysToDateStr(todayStr, 1), trimmed);
+    } else {
+      return {
+        valid: true,
+        isPast: true,
+        activateAt: trimmed,
+        activateIso: targetDate.toISOString(),
+      };
+    }
+  }
+
+  return {
+    valid: true,
+    isPast: false,
+    activateAt: trimmed,
+    activateIso: targetDate.toISOString(),
+  };
+}

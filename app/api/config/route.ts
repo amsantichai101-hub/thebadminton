@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import {
   clearAdminCookie,
@@ -6,11 +7,19 @@ import {
   verifyAdminPin,
 } from '@/lib/adminAuth';
 import { runServerAutoMatch } from '@/lib/autoMatch';
-import { parseManualStartedCourts, runSessionAutomationTick } from '@/lib/sessionScheduler';
+import {
+  parseManualStartedCourts,
+  parseScheduledCourts,
+  runSessionAutomationTick,
+} from '@/lib/sessionScheduler';
 import { invalidateStateCache } from '@/lib/stateCache';
 import { requireSupabaseAdmin } from '@/lib/supabaseClient';
-import { getSessionWindowBounds, isValidHHMM } from '@/lib/time';
-import { VALID_MATCH_MODES } from '@/lib/types';
+import {
+  getSessionWindowBounds,
+  isValidHHMM,
+  resolveScheduledActivateIso,
+} from '@/lib/time';
+import { VALID_MATCH_MODES, type ScheduledCourt } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -82,6 +91,197 @@ export async function POST(req: Request) {
         message: tick.reminderSent
           ? `ส่งแจ้งเตือนอย่าลืมออกคิวแล้ว (${tick.reminderSummary?.sent ?? 0} อุปกรณ์)`
           : 'ไม่มีผู้เล่นรอคิว หรือการแจ้งเตือนถูกปิดอยู่',
+      });
+    }
+
+    if (action === 'schedule_court') {
+      const unauthorized = await requireAdmin(req);
+      if (unauthorized) return unauthorized;
+
+      const courtName = String(body?.courtName || '').trim();
+      const activateAt = String(body?.activateAt || '').trim();
+      if (!courtName) {
+        return NextResponse.json(
+          { ok: false, error: 'INVALID_COURT_NAME', message: 'กรุณาระบุชื่อสนามที่ต้องการตั้งเวลาเพิ่ม' },
+          { status: 400 }
+        );
+      }
+
+      const resolved = resolveScheduledActivateIso(activateAt);
+      if (!resolved.valid) {
+        return NextResponse.json(
+          { ok: false, error: 'INVALID_TIME', message: 'เวลาต้องอยู่ในรูปแบบ HH:MM' },
+          { status: 400 }
+        );
+      }
+      if (resolved.isPast) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: 'TIME_IN_PAST',
+            message: `เวลา ${activateAt} น. ผ่านไปแล้ว กรุณาเลือกเวลาในอนาคตหรือกดเพิ่มสนามทันที`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const s = requireSupabaseAdmin();
+      const { data: rows, error: readErr } = await s
+        .from('system_config')
+        .select('key, value')
+        .in('key', ['Courts', 'ScheduledCourts']);
+      if (readErr) throw readErr;
+
+      const map = new Map<string, string>();
+      for (const r of rows || []) map.set(String(r.key), String(r.value ?? ''));
+
+      const existingCourts = (map.get('Courts') || '')
+        .split(',')
+        .map((c) => c.trim())
+        .filter(Boolean);
+      if (existingCourts.some((c) => c.toLowerCase() === courtName.toLowerCase())) {
+        return NextResponse.json(
+          { ok: false, error: 'COURT_EXISTS', message: `สนาม "${courtName}" เปิดใช้งานอยู่แล้ว` },
+          { status: 409 }
+        );
+      }
+
+      const scheduled = parseScheduledCourts(map.get('ScheduledCourts'));
+      if (scheduled.some((sc) => sc.courtName.toLowerCase() === courtName.toLowerCase())) {
+        return NextResponse.json(
+          { ok: false, error: 'COURT_ALREADY_SCHEDULED', message: `สนาม "${courtName}" ตั้งเวลาเพิ่มไว้แล้ว` },
+          { status: 409 }
+        );
+      }
+
+      const nextEntry: ScheduledCourt = {
+        id: crypto.randomUUID(),
+        courtName,
+        activateAt: resolved.activateAt,
+        activateIso: resolved.activateIso,
+        createdAt: new Date().toISOString(),
+      };
+      const nextList = [...scheduled, nextEntry].sort((a, b) =>
+        a.activateIso.localeCompare(b.activateIso)
+      );
+
+      const { error: saveErr } = await s
+        .from('system_config')
+        .upsert({ key: 'ScheduledCourts', value: JSON.stringify(nextList) }, { onConflict: 'key' });
+      if (saveErr) throw saveErr;
+
+      invalidateStateCache();
+      return NextResponse.json({
+        ok: true,
+        scheduledCourt: nextEntry,
+        scheduledCourts: nextList,
+        message: `ตั้งเวลาเพิ่ม ${courtName} เวลา ${resolved.activateAt} น. เรียบร้อย`,
+      });
+    }
+
+    if (action === 'remove_scheduled_court') {
+      const unauthorized = await requireAdmin(req);
+      if (unauthorized) return unauthorized;
+
+      const targetId = String(body?.id || '').trim();
+      if (!targetId) {
+        return NextResponse.json(
+          { ok: false, error: 'MISSING_ID', message: 'กรุณาระบุรายการที่ต้องการยกเลิก' },
+          { status: 400 }
+        );
+      }
+
+      const s = requireSupabaseAdmin();
+      const { data: row } = await s
+        .from('system_config')
+        .select('value')
+        .eq('key', 'ScheduledCourts')
+        .maybeSingle();
+
+      const scheduled = parseScheduledCourts(row?.value);
+      const nextList = scheduled.filter((sc) => sc.id !== targetId);
+
+      const { error: saveErr } = await s
+        .from('system_config')
+        .upsert({ key: 'ScheduledCourts', value: JSON.stringify(nextList) }, { onConflict: 'key' });
+      if (saveErr) throw saveErr;
+
+      invalidateStateCache();
+      return NextResponse.json({
+        ok: true,
+        scheduledCourts: nextList,
+        message: 'ยกเลิกการตั้งเวลาเพิ่มสนามแล้ว',
+      });
+    }
+
+    if (action === 'activate_scheduled_court') {
+      const unauthorized = await requireAdmin(req);
+      if (unauthorized) return unauthorized;
+
+      const targetId = String(body?.id || '').trim();
+      if (!targetId) {
+        return NextResponse.json(
+          { ok: false, error: 'MISSING_ID', message: 'กรุณาระบุรายการสนาม' },
+          { status: 400 }
+        );
+      }
+
+      const s = requireSupabaseAdmin();
+      const { data: rows, error: readErr } = await s
+        .from('system_config')
+        .select('key, value')
+        .in('key', ['Courts', 'ScheduledCourts', 'AutoMatch']);
+      if (readErr) throw readErr;
+
+      const map = new Map<string, string>();
+      for (const r of rows || []) map.set(String(r.key), String(r.value ?? ''));
+
+      const scheduled = parseScheduledCourts(map.get('ScheduledCourts'));
+      const target = scheduled.find((sc) => sc.id === targetId);
+      if (!target) {
+        return NextResponse.json(
+          { ok: false, error: 'NOT_FOUND', message: 'ไม่พบรายการตั้งเวลาสนามนี้แล้ว' },
+          { status: 404 }
+        );
+      }
+
+      const existingCourts = (map.get('Courts') || 'Court 1, Court 2')
+        .split(',')
+        .map((c) => c.trim())
+        .filter(Boolean);
+      if (!existingCourts.some((c) => c.toLowerCase() === target.courtName.toLowerCase())) {
+        existingCourts.push(target.courtName);
+      }
+      const remaining = scheduled.filter((sc) => sc.id !== targetId);
+
+      const { error: saveErr } = await s
+        .from('system_config')
+        .upsert(
+          [
+            { key: 'Courts', value: existingCourts.join(', ') },
+            { key: 'ScheduledCourts', value: JSON.stringify(remaining) },
+          ],
+          { onConflict: 'key' }
+        );
+      if (saveErr) throw saveErr;
+
+      invalidateStateCache();
+
+      let autoMatched = 0;
+      if (map.get('AutoMatch') === 'true') {
+        try {
+          const result = await runServerAutoMatch();
+          autoMatched = result.matchesStarted;
+        } catch (err) {
+          console.error('[/api/config] AutoMatch after activate_scheduled_court failed:', err);
+        }
+      }
+
+      return NextResponse.json({
+        ok: true,
+        courtName: target.courtName,
+        autoMatched,
+        message: `เปิดใช้งาน ${target.courtName} ทันทีเรียบร้อย`,
       });
     }
 
@@ -193,7 +393,10 @@ export async function POST(req: Request) {
       invalidateStateCache();
 
       let autoMatched = 0;
-      if (key === 'AutoMatch' && normalizedValue === 'true') {
+      if (
+        (key === 'AutoMatch' && normalizedValue === 'true') ||
+        key === 'Courts'
+      ) {
         try {
           const result = await runServerAutoMatch();
           autoMatched = result.matchesStarted;
