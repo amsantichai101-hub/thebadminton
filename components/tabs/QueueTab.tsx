@@ -12,6 +12,7 @@ import {
   Eye,
   ArrowUp,
   ArrowDown,
+  Clock,
 } from 'lucide-react';
 import { getSkillTheme, formatSkillValue } from '@/lib/skillTheme';
 
@@ -232,6 +233,18 @@ export default function QueueTab(props: any) {
               const inPreviewStatus = isManualPrev ? 'จับคู่แล้ว' : isAutoPrev ? 'คิวถัดไป' : null;
               const mood = playerMoods[String(p.id)];
               const pTheme = getSkillTheme(p.skill);
+              const queueTimeLabel = (() => {
+                const raw = p.ts || p.timestamp;
+                if (!raw) return '';
+                const d = new Date(raw);
+                if (Number.isNaN(d.getTime())) return '';
+                return d.toLocaleTimeString('th-TH', {
+                  timeZone: 'Asia/Bangkok',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  hour12: false,
+                });
+              })();
 
               return (
                 <div
@@ -303,6 +316,15 @@ export default function QueueTab(props: any) {
                             className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50/70 dark:bg-white/[0.06] border border-blue-100 dark:border-white/[0.08] text-slate-600 dark:text-slate-300"
                           >
                             {playCount} เกมวันนี้
+                          </span>
+                        )}
+                        {queueTimeLabel && (
+                          <span
+                            title="เวลาที่ได้รับการอนุมัติ/กลับเข้าคิวรอ (มาก่อนได้เล่นก่อน)"
+                            className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100/90 dark:bg-white/[0.06] text-slate-500 dark:text-slate-400 tabular-nums"
+                          >
+                            <Clock className="w-2.5 h-2.5" />
+                            {queueTimeLabel}
                           </span>
                         )}
                         {inPreviewStatus && (

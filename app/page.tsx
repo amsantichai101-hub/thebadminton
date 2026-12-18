@@ -47,7 +47,8 @@ import SmartSignOutModal from '@/components/SmartSignOutModal'
 import AdminAddMemberModal from '@/components/AdminAddMemberModal'
 import CourtManagerModal from '@/components/CourtManagerModal'
 import AppGuideModal, {
-  INTERACTIVE_TOUR_STEPS,
+  ADMIN_TOUR_STEPS,
+  PLAYER_TOUR_STEPS,
   InteractiveGuideBar,
   type GuideActionId,
 } from '@/components/AppGuideModal'
@@ -259,6 +260,7 @@ export default function Home() {
   const [isCourtManagerOpen, setIsCourtManagerOpen] = useState(false)
   const [isAddMemberModalOpen, setIsAddMemberModalOpen] = useState(false)
   const [isGuideModalOpen, setIsGuideModalOpen] = useState(false)
+  const [tourRole, setTourRole] = useState<'player' | 'admin'>('player')
   const [tourStepIndex, setTourStepIndex] = useState<number | null>(null)
 
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false)
@@ -2092,18 +2094,23 @@ export default function Home() {
     setIsAddMemberModalOpen(true)
   }
 
-  const startInteractiveTour = () => {
+  const startInteractiveTour = (roleOverride?: 'player' | 'admin') => {
+    const resolvedRole: 'player' | 'admin' =
+      roleOverride === 'admin' && admin ? 'admin' : roleOverride === 'player' ? 'player' : admin ? 'admin' : 'player'
+    const steps = resolvedRole === 'admin' ? ADMIN_TOUR_STEPS : PLAYER_TOUR_STEPS
+    setTourRole(resolvedRole)
     setTourStepIndex(0)
-    handleTabClick(INTERACTIVE_TOUR_STEPS[0].tab)
+    handleTabClick(steps[0].tab)
   }
 
   const moveTourStep = (nextIndex: number) => {
-    if (nextIndex < 0 || nextIndex >= INTERACTIVE_TOUR_STEPS.length) {
+    const steps = tourRole === 'admin' ? ADMIN_TOUR_STEPS : PLAYER_TOUR_STEPS
+    if (nextIndex < 0 || nextIndex >= steps.length) {
       setTourStepIndex(null)
       return
     }
     setTourStepIndex(nextIndex)
-    handleTabClick(INTERACTIVE_TOUR_STEPS[nextIndex].tab)
+    handleTabClick(steps[nextIndex].tab)
   }
 
   const handleGuideAction = (action: GuideActionId) => {
@@ -2138,8 +2145,11 @@ export default function Home() {
       case 'open-live-board':
         setFullscreen(true)
         break
-      case 'start-tour':
-        startInteractiveTour()
+      case 'start-player-tour':
+        startInteractiveTour('player')
+        break
+      case 'start-admin-tour':
+        startInteractiveTour('admin')
         break
     }
   }
@@ -3124,6 +3134,7 @@ export default function Home() {
 
       {tourStepIndex !== null && !fullscreen && (
         <InteractiveGuideBar
+          role={tourRole}
           stepIndex={tourStepIndex}
           onPrev={() => moveTourStep(tourStepIndex - 1)}
           onNext={() => moveTourStep(tourStepIndex + 1)}

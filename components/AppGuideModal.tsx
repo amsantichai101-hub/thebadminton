@@ -36,7 +36,8 @@ export type GuideActionId =
   | 'open-add-member'
   | 'open-court-manager'
   | 'open-live-board'
-  | 'start-tour';
+  | 'start-player-tour'
+  | 'start-admin-tour';
 
 type AppGuideModalProps = {
   isOpen: boolean;
@@ -46,41 +47,33 @@ type AppGuideModalProps = {
   onTriggerAction: (action: GuideActionId) => void;
 };
 
-const FEATURE_CARDS = [
+/* ============================================================================
+ * 1. PLAYER GUIDE DATA (Clean, focused ONLY on what a regular player needs)
+ * ========================================================================== */
+
+const PLAYER_FEATURES = [
   {
     icon: LogIn,
-    title: 'Check-In / Sign-Out อัจฉริยะ',
-    desc: 'พิมพ์ชื่อหรือรหัสเพื่อเช็คอินได้ทันที หากมีชื่อเดิมระบบจับคู่ให้ หากไม่มีถือเป็นชื่อใหม่พร้อมแนะนำชื่อใกล้เคียง เตือนชื่อซ้ำ กู้เซสชั่นอัตโนมัติเมื่อหลุด และออกคิวได้ทั้งชื่อหรือรหัส',
+    title: 'Check-In / ออกคิว อัจฉริยะ',
+    desc: 'พิมพ์ชื่อเล่นหรือรหัสเพื่อเข้าคิวได้ทันที ถ้าเคยมาแล้วแตะชื่อเดิมได้เลย ถ้ามาครั้งแรกเลือกระดับฝีมือแล้วลงชื่อ ระบบช่วยแนะนำชื่อใกล้เคียง เตือนชื่อซ้ำ และซิงค์โปรไฟล์กลับอัตโนมัติหากหลุดเซสชั่น',
     accent: 'from-blue-600 to-sky-500',
   },
   {
     icon: Clock,
-    title: 'จับเวลาสนามจริง & จบแมตช์อัตโนมัติ',
-    desc: 'จัดผู้เล่นลงคอร์ทก่อนเวลาเปิดก๊วนได้โดยยังไม่เริ่มนับเวลา ระบบจะเริ่มนับเมื่อถึงเวลาจริง (แอดมินเริ่มก่อนเวลาได้) และจบทุกแมตช์อัตโนมัติทันทีเมื่อหมดเวลาตี',
+    title: 'คิวมาก่อนได้เล่นก่อน & เวลาตีจริง',
+    desc: 'คิวจะเริ่มนับลำดับเมื่อได้รับการอนุมัติเข้าคิว (มาก่อนได้เล่นก่อน) หากถูกจัดลงคอร์ทก่อนเวลาเปิดก๊วนจะขึ้นป้าย "รอเริ่มตี" และเริ่มนับเวลาเมื่อถึงเวลาจริง ส่วนเมื่อหมดเวลาตีระบบจะจบแมตช์อัตโนมัติ',
     accent: 'from-emerald-500 to-teal-500',
   },
   {
-    icon: MapPin,
-    title: 'จัดการคอร์ท & ตั้งเวลาเพิ่มคอร์ทล่วงหน้า',
-    desc: 'แอดมินเพิ่มหรือลดสนามได้ทันที และตั้งเวลาเปิดคอร์ทเสริมอัตโนมัติล่วงหน้าได้ เมื่อถึงเวลาที่กำหนดระบบจะเปิดคอร์ทใหม่และปล่อยคิวลงเล่นให้ทันที',
-    accent: 'from-indigo-500 to-blue-600',
-  },
-  {
-    icon: UserPlus,
-    title: 'เพิ่มสมาชิกแทนคนไม่มีอุปกรณ์',
-    desc: 'แอดมินค้นหาสมาชิกเก่าหรือลงทะเบียนสมาชิกใหม่/Guest เข้าคิวแทนคนที่ไม่ได้พกมือถือได้โดยตรง อนุมัติเข้าคิวทันทีโดยไม่ทับโปรไฟล์ในเครื่องแอดมิน',
-    accent: 'from-violet-500 to-purple-600',
-  },
-  {
     icon: BellRing,
-    title: 'แจ้งเตือนครบวงจร + เตือนออกคิวทุก 30 นาที',
-    desc: 'แจ้งเตือนเมื่อใกล้ถึงคิว, เมื่อลงสนาม, ป้ายอารมณ์ประจำวัน และแจ้งเตือนทุกครึ่งชั่วโมงอย่าลืมออกจากคิวหากเลิกเล่นแล้ว (แอดมินเปิด-ปิดได้)',
+    title: 'แจ้งเตือนถึงคิว & ป้ายอารมณ์วันนี้',
+    desc: 'รับแจ้งเตือนเมื่อใกล้ถึงคิว, เมื่อลงสนาม และเตือนทุก 30 นาทีอย่าลืมออกคิวหากเลิกเล่นแล้ว พร้อมตั้งป้ายอารมณ์ประจำวันให้เพื่อนในคิวเห็นได้',
     accent: 'from-amber-500 to-orange-500',
   },
   {
     icon: Trophy,
-    title: 'สถิติรายวัน & สถิติสะสมส่วนตัว + Live Board',
-    desc: 'หน้าสนามและคิวแสดงจำนวนเกมเฉพาะวันนี้เพื่อความแฟร์ ส่วนหน้าโปรไฟล์มีสถิติเกมและเวลาสะสมทั้งหมดของตัวเอง พร้อมหน้าจอ Live Board เต็มจอสำหรับทีวีหรือแท็บเล็ต',
+    title: 'จำนวนเกมวันนี้ & สถิติสะสมส่วนตัว',
+    desc: 'หน้าสนามและหน้าคิวจะนับเฉพาะเกมที่เล่นในวันนี้ ส่วนในแท็บ "โปรไฟล์" ของคุณจะมีทั้งสถิติวันนี้และสถิติสะสมทั้งหมด (เกมสะสม, เวลาเล่นสะสม, จำนวนวันที่มาตี)',
     accent: 'from-rose-500 to-red-500',
   },
 ];
@@ -93,71 +86,6 @@ const SKILL_GUIDE = [
   { lv: 5, name: 'มือปีศาจ', colorNote: 'ม่วง' },
 ];
 
-const MATCH_MODES_INFO: Array<{
-  mode: MatchMode;
-  title: string;
-  tag: string;
-  summary: string;
-  bestFor: string;
-}> = [
-  {
-    mode: 'smart',
-    title: 'Smart (ค่าเริ่มต้นแนะนำ)',
-    tag: 'สมดุลครบทุกด้าน',
-    summary: 'บาลานซ์คะแนนสองฝั่งให้ใกล้กันที่สุด คุมระยะห่างคู่หูในทีม (≤ 2) กันคู่ซ้ำวันนี้ เกลี่ยจำนวนเกม และกันคิว #1 รอนาน',
-    bestFor: 'ก๊วนทั่วไปที่มีผู้เล่นหลายระดับคละกัน',
-  },
-  {
-    mode: 'balanced',
-    title: 'Balanced',
-    tag: 'เน้นสูสีที่สุด',
-    summary: 'ให้ความสำคัญกับผลต่างคะแนนรวมระหว่าง 2 ทีม (Diff = 0) เป็นอันดับหนึ่ง พร้อมหลีกเลี่ยงคู่ซ้ำวันนี้',
-    bestFor: 'อยากให้ทุกเกมสูสี แต้มเบียดกันสนุก',
-  },
-  {
-    mode: 'fair-play',
-    title: 'Fair Play',
-    tag: 'เกลี่ยเกมเท่าเทียม',
-    summary: 'ดันผู้เล่นที่เล่นเกมวันนี้น้อยกว่าและรอคิวนานกว่าให้ได้ลงสนามก่อน ลดปัญหาคนมาช้าหรือคนรอนานได้เล่นน้อย',
-    bestFor: 'วันที่คนเยอะ สนามจำกัด อยากให้ทุกคนได้ตีเท่าๆ กัน',
-  },
-  {
-    mode: 'similar-skill',
-    title: 'Similar Skill',
-    tag: 'ฝีมือระดับเดียวกัน',
-    summary: 'จับผู้เล่นทั้ง 4 คนให้อยู่ในระดับฝีมือใกล้เคียงกัน (ห่างกันไม่เกิน 1 เลเวล) เพื่อเกมที่จังหวะเร็วเท่ากัน',
-    bestFor: 'ก๊วนที่อยากแยกวงมือใหม่กับวงมือตึงให้ตีมันส์เต็มที่',
-  },
-  {
-    mode: 'skill-gap',
-    title: 'Skill Gap',
-    tag: 'พี่เลี้ยง + มือใหม่',
-    summary: 'จับมือแข็งคู่กับมืออ่อน เจอ มือแข็งคู่กับมืออ่อน ให้คะแนนรวมสองฝั่งสมดุลกันเพื่อช่วยฝึกมือใหม่',
-    bestFor: 'ก๊วนฝึกซ้อมหรือก๊วนบริษัทที่อยากให้รุ่นพี่พาเล่น',
-  },
-  {
-    mode: 'remix',
-    title: 'Remix',
-    tag: 'สลับหน้าใหม่ทั้งวัน',
-    summary: 'เน้นกระจายคู่หูและคู่แข่งไม่ให้ซ้ำหน้าตลอดทั้งวัน แม้จะเคยเจอกันมาก่อนก็จะลดโอกาสเจอกันซ้ำให้ต่ำที่สุด',
-    bestFor: 'ก๊วนสังคมที่อยากตีวนเจอเพื่อนใหม่ให้ครบทุกคน',
-  },
-  {
-    mode: 'random',
-    title: 'Random',
-    tag: 'สุ่มสนุก กันซ้ำ',
-    summary: 'สุ่มจับคู่แบบคละอิสระโดยยังดึงคิวหน้าๆ มาเล่นและหลีกเลี่ยงคู่ซ้ำวันนี้',
-    bestFor: 'ตีสนุกขำๆ ไม่ซีเรียสเรื่องระดับฝีมือ',
-  },
-  {
-    mode: 'manual',
-    title: 'Manual',
-    tag: 'แอดมินจัดมือเอง',
-    summary: 'ปิดการจัดอัตโนมัติ ให้แอดมินเลือก 4 คนจากหน้าคิวเพื่อสร้างแมตช์เองทุกคู่',
-    bestFor: 'แข่งขันทัวร์นาเมนต์หรือจัดแมตช์พิเศษตามตาราง',
-  },
-];
-
 type GuideStepItem = {
   title: string;
   desc: string;
@@ -168,86 +96,279 @@ type GuideStepItem = {
 
 const PLAYER_STEPS: GuideStepItem[] = [
   {
-    title: '1. Check In เข้าคิวอัจฉริยะ',
-    desc: 'กดปุ่ม "Check In" ที่หน้าสนาม พิมพ์ชื่อเล่นหรือรหัสพนักงาน หากเคยมาแล้วแตะชื่อเดิมได้เลย หากมาครั้งแรกเลือกระดับฝีมือแล้วลงชื่อ ระบบจะเตือนถ้ามีชื่อใกล้เคียงเพื่อกันซ้ำ',
-    tip: 'ถ้าหลุดเซสชั่นหรือเผลอปิดเว็บ ระบบจะซิงค์โปรไฟล์กลับให้อัตโนมัติเมื่อเปิดเข้ามาใหม่',
+    title: '1. Check In เข้าคิว',
+    desc: 'กดปุ่ม "Check In" ที่หน้าสนาม พิมพ์ชื่อเล่นหรือรหัสพนักงาน ถ้าเคยเล่นที่นี่แล้วแตะชื่อเดิมได้เลย ถ้ามาครั้งแรกให้เลือกระดับฝีมือแล้วกดลงทะเบียน',
+    tip: 'หลังลงชื่อแล้ว ลำดับคิวจะเริ่มนับจากเวลาที่ได้รับการอนุมัติเข้าคิว (ถ้าหลุดเซสชั่น ระบบซิงค์กลับให้อัตโนมัติ)',
     actionLabel: 'เปิดหน้า Check In',
     actionId: 'open-checkin',
   },
   {
-    title: '2. ติดตามคิว & ตั้งป้ายอารมณ์วันนี้',
-    desc: 'ดูคอร์ทที่กำลังเล่นและคิวถัดไปได้ที่หน้า "สนาม" หรือดูลำดับคิวทั้งหมดในแท็บ "คิว" พร้อมแตะปุ่ม "อารมณ์วันนี้" เพื่อบอกเพื่อนว่าวันนี้ฟิตหรือขอเบาๆ',
-    tip: 'หากจัดลงคอร์ทก่อนเวลาเปิดก๊วน ระบบจะขึ้นป้าย "รอเริ่มตี" และเริ่มนับเวลาเมื่อถึงเวลาจริง',
-    actionLabel: 'ไปหน้าคิว',
+    title: '2. เช็กคิวและตั้งป้ายอารมณ์วันนี้',
+    desc: 'ดูคอร์ทที่กำลังเล่นและคู่ถัดไปได้ที่หน้า "สนาม" หรือดูลำดับคิวและเวลาเข้าคิวของตัวเองที่แท็บ "คิว" พร้อมแตะตั้งป้ายอารมณ์ได้ตามใจ',
+    tip: 'คิวที่ขึ้นสีทอง "รอบของคุณ" แปลว่าคุณถูกจัดลงคู่ถัดไปแล้ว เตรียมวอร์มได้เลย',
+    actionLabel: 'ไปดูหน้าคิว',
     actionId: 'go-queue',
   },
   {
-    title: '3. เปิดแจ้งเตือนเพื่อไม่พลาดรอบลงสนาม',
-    desc: 'กด "เปิดใช้งาน" แจ้งเตือนบนอุปกรณ์ ระบบจะเตือนเมื่อใกล้ถึงคิว, เมื่อลงสนาม และเตือนทุก 30 นาทีหากยังค้างอยู่ในคิว',
-    tip: 'สำหรับ iPhone แนะนำกด Share -> Add to Home Screen ก่อนเปิดแจ้งเตือน',
+    title: '3. เปิดแจ้งเตือนบนมือถือ',
+    desc: 'ไปที่แท็บ "แจ้งเตือน" แล้วกดเปิดใช้งาน ระบบจะเตือนเมื่อใกล้ถึงรอบ, เมื่อลงคอร์ท และแจ้งเตือนหากยังค้างอยู่ในคิว',
+    tip: 'สำหรับ iPhone กด Share -> Add to Home Screen ก่อน จะรับแจ้งเตือนได้แม่นยำแม้ปิดหน้าจอ',
     actionLabel: 'ไปหน้าแจ้งเตือน',
     actionId: 'go-notifications',
   },
   {
-    title: '4. ดูสถิติวันนี้และสถิติสะสมของตัวเอง',
-    desc: 'ในแท็บ "โปรไฟล์" คุณจะเห็นทั้งจำนวนเกม/เวลาเล่นวันนี้ และการ์ด "สถิติสะสมทั้งหมดของคุณ" (เกมสะสม, เวลาสะสม, จำนวนวันที่มา)',
-    tip: 'หน้าคิวรวมจะแสดงเฉพาะเกมรายวัน เพื่อให้จัดคิวได้ยุติธรรมทุกวัน',
+    title: '4. ดูสถิติสะสมส่วนตัวของคุณ',
+    desc: 'เปิดแท็บ "โปรไฟล์" เพื่อดูจำนวนเกมวันนี้, เวลาเล่นวันนี้ และการ์ด "สถิติสะสมทั้งหมดของคุณ" ทั้งเกมสะสม เวลาสะสม และจำนวนวันที่มาร่วมก๊วน',
+    tip: 'สถิติสะสมมีให้ดูเฉพาะในหน้าโปรไฟล์ของตัวเอง ส่วนในคิวรวมจะแสดงเฉพาะเกมวันนี้เท่านั้น',
     actionLabel: 'ไปหน้าโปรไฟล์',
     actionId: 'go-profile',
   },
   {
-    title: '5. ออกจากคิวเมื่อเลิกเล่น',
-    desc: 'กดปุ่ม "ออกคิว" แล้วพิมพ์ชื่อเล่นหรือรหัสพนักงานของตัวเองก็ได้ เพื่อให้ระบบไม่จับคู่ชื่อค้างไว้ในคิวเพื่อนๆ',
-    tip: 'ออกคิวได้แม้ใช้เครื่องอื่นหรือยังไม่ได้ผูกโปรไฟล์ในเครื่องนั้น',
+    title: '5. กดออกคิวเมื่อเลิกเล่น',
+    desc: 'เมื่อเล่นเสร็จหรือกำลังจะกลับบ้าน กด "ออกคิว" แล้วพิมพ์ชื่อเล่นหรือรหัสพนักงานของตัวเองได้เลย เพื่อไม่ให้ชื่อค้างในคิวเพื่อนๆ',
+    tip: 'สามารถกดออกคิวด้วยชื่อหรือรหัสจากเครื่องไหนก็ได้แม้ยังไม่ได้ผูกโปรไฟล์',
     actionLabel: 'เปิดหน้าออกคิว',
     actionId: 'open-signout',
   },
 ];
 
+/* ============================================================================
+ * 2. ADMIN DETAILED GUIDE DATA (All Admin Features + Matchmaking Math & Examples)
+ * ========================================================================== */
+
+const ADMIN_FEATURES_LIST = [
+  {
+    category: 'ระบบอัตโนมัติใน Admin Console',
+    items: [
+      {
+        name: 'EnableNotify (ระบบแจ้งเตือนกลางและแถบประกาศ)',
+        detail: 'เปิด-ปิดการส่ง Web Push ทั้งหมดของก๊วนและแถบประกาศด้านบน (แอดมินแตะไอคอนดินสอบนแถบประกาศเพื่อแก้ข้อความได้ทันที)',
+      },
+      {
+        name: 'Auto Match (จัดลงสนามอัตโนมัติบนเซิร์ฟเวอร์)',
+        detail: 'เมื่อสนามว่าง จบแมตช์ อนุมัติผู้เล่น หรือเปิดคอร์ทเพิ่ม เซิร์ฟเวอร์จะดึงคิวถัดไปลงสนามและส่ง Push เรียกผู้เล่นให้อัตโนมัติแม้ปิดหน้าจอแอดมิน',
+      },
+      {
+        name: 'Show Pre-Match (แสดงคิวถัดไปให้ทุกคน)',
+        detail: 'ซิงค์คู่ถัดไปชุดเดียวกับหน้าแอดมินไปแสดงบนมือถือผู้เล่นทุกคนแบบเรียลไทม์',
+      },
+      {
+        name: 'Auto Approve (อนุมัติเข้าคิวอัตโนมัติ)',
+        detail: 'ปิดเป็นค่าเริ่มต้น จะเริ่มทำงานเฉพาะรายการเช็คอินหลังจากแอดมินกดเปิดใช้งานเท่านั้น (ไม่ย้อนหลังอนุมัติคิวเก่า และรีเซ็ตเป็นปิดอัตโนมัติเมื่อรีเซ็ตรายวัน)',
+      },
+      {
+        name: 'Enforce Play Time (บังคับช่วงเวลาเปิดก๊วน)',
+        detail: 'ล็อกการ Check In ของผู้เล่นทั่วไปและ Auto Match ให้ทำได้เฉพาะในช่วง PlayStartTime - PlayEndTime ที่ตั้งไว้',
+      },
+      {
+        name: 'เริ่มนับเวลาจริง & จบแมตช์อัตโนมัติตามเวลา',
+        detail: 'จัดผู้เล่นลงสนามก่อนเวลาเปิดก๊วนได้โดยยังไม่เริ่มนับเวลา ระบบจะเริ่มนับเมื่อถึง PlayStartTime (กด "เริ่มตีก่อนเวลา" ได้) และจบทุกแมตช์ที่เล่นอยู่อัตโนมัติเมื่อถึง PlayEndTime',
+      },
+      {
+        name: 'Checkout Reminder (เตือนออกคิวทุก 30 นาที)',
+        detail: 'ส่งแจ้งเตือนผู้เล่นที่รอคิวทุกครึ่งชั่วโมงอย่าลืมกดออกคิวหากเลิกเล่นแล้ว เปิด-ปิดได้ตลอด และมีปุ่ม "ส่งแจ้งเตือนทันที"',
+      },
+    ],
+  },
+  {
+    category: 'การจัดการผู้เล่น สนาม และคิวแบบละเอียด',
+    items: [
+      {
+        name: 'เพิ่มสมาชิกแทนคนไม่มีอุปกรณ์ (เก่า / ใหม่ / Guest)',
+        detail: 'เปิดได้ทั้งจากแท็บ "คิว" และ Admin Console ค้นหาสมาชิกเก่าเพื่อกดเข้าคิวใน 1 แตะ (ปรับ Lv ละเอียดทีละ 0.5 ได้) หรือสร้างสมาชิกใหม่/Guest โดยอนุมัติเข้าคิวทันที ไม่ทับโปรไฟล์แอดมิน',
+      },
+      {
+        name: 'จัดการสนาม & ตั้งเวลาเพิ่มคอร์ทอัตโนมัติ',
+        detail: 'เพิ่ม-ลดสนามทันที (กันลบสนามที่กำลังมีคนตี) และตั้งเวลาเปิดคอร์ทเสริมล่วงหน้า เช่น เพิ่ม Court 4 ตอน 21:00 น. เมื่อถึงเวลาระบบจะเปิดสนามและรัน Auto Match ให้เอง',
+      },
+      {
+        name: 'คุมคิวบนหน้าสนาม (สลับผู้เล่น / ล็อกคิว / สุ่มคู่ใหม่)',
+        detail: 'แตะชื่อผู้เล่น 2 คนบนการ์ดคิวถัดไปเพื่อสลับตำแหน่งกัน, กด "ล็อกคิวนี้" เพื่อตรึงคู่, กด "สุ่มคู่ใหม่" เพื่อให้เซิร์ฟเวอร์หาคู่ใหม่โดยตัดคู่เดิมและเลี่ยงคู่ซ้ำวันนี้',
+      },
+      {
+        name: 'คุมคิวบนหน้าคิว (อนุมัติ / เลื่อนลำดับ / พักคิว / จับคู่เอง)',
+        detail: 'อนุมัติทีละคนหรือเลือกทั้งหมด (เวลาคิวเริ่มนับตอนอนุมัติ), เลื่อนคิวขึ้น-ลง, พักคิวชั่วคราว, แก้ไข Lv, หรือแตะเลือก 4 คนเพื่อแทรกคิวถัดไปเอง',
+      },
+      {
+        name: 'Broadcast, Live Board, รายงาน CSV และรีเซ็ตรายวัน',
+        detail: 'ส่งประกาศ Push หาทั้งก๊วน, เปิด Live Board เต็มจอสำหรับทีวีพร้อมจอกันดับ, ดูกราฟ Analytics/Daily Report และ Export CSV, กด "รีเซ็ตระบบรายวัน" หลังจบก๊วนโดยไม่ลบสถิติสะสม',
+      },
+    ],
+  },
+];
+
+type SamplePlayer = {
+  rank: number;
+  name: string;
+  lv: number;
+  games: number;
+  waitMin: number;
+};
+
+const SAMPLE_POOL: SamplePlayer[] = [
+  { rank: 1, name: 'ต้น', lv: 4, games: 0, waitMin: 18 },
+  { rank: 2, name: 'บาส', lv: 2, games: 0, waitMin: 15 },
+  { rank: 3, name: 'มิว', lv: 3, games: 1, waitMin: 12 },
+  { rank: 4, name: 'กอล์ฟ', lv: 3, games: 1, waitMin: 10 },
+  { rank: 5, name: 'พีท', lv: 5, games: 2, waitMin: 8 },
+  { rank: 6, name: 'นุ่น', lv: 1, games: 0, waitMin: 5 },
+];
+
+type ModeExampleCard = {
+  mode: MatchMode;
+  title: string;
+  tag: string;
+  formula: string;
+  bestFor: string;
+  teamA: [SamplePlayer, SamplePlayer];
+  teamB: [SamplePlayer, SamplePlayer];
+  why: string;
+};
+
+const ADMIN_MODE_EXAMPLES: ModeExampleCard[] = [
+  {
+    mode: 'smart',
+    title: '1. Smart (ค่าเริ่มต้นแนะนำ)',
+    tag: 'FIFO + สมดุล + กันซ้ำ',
+    formula: 'ยึดคิว #1 มาก่อนได้เล่นก่อน + สมดุลทีม (Diff ต่ำ) + คู่หูในทีมห่าง ≤ 2 + จำนวนเกมน้อย + ห้ามคู่ซ้ำวันนี้',
+    bestFor: 'ก๊วนทั่วไปที่มีผู้เล่นหลายระดับคละกัน',
+    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[1]], // ต้น(4) + บาส(2) = 6
+    teamB: [SAMPLE_POOL[2], SAMPLE_POOL[3]], // มิว(3) + กอล์ฟ(3) = 6
+    why: 'ดึงคิว #1 ต้น และ #2 บาส ที่รอนานสุดลงก่อนตามลำดับอนุมัติ แล้วจับกับ #3 มิว และ #4 กอล์ฟ ได้แต้มรวม 6 vs 6 (Diff = 0) คู่หูห่างไม่เกิน 2 และไม่ข้ามคิวใครเลย',
+  },
+  {
+    mode: 'balanced',
+    title: '2. Balanced',
+    tag: 'เน้นแต้มทีมสูสีที่สุด',
+    formula: 'น้ำหนักคะแนนต่างระหว่างทีม (Diff) สูงสุด รองลงมาคือกันคู่ซ้ำและรักษาลำดับคิว #1',
+    bestFor: 'อยากให้ทุกเกมแต้มเบียดกันมันส์ที่สุด',
+    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[2]], // ต้น(4) + มิว(3) = 7
+    teamB: [SAMPLE_POOL[4], SAMPLE_POOL[1]], // พีท(5) + บาส(2) = 7
+    why: 'ถ้าในคิวมีระดับห่างกัน ระบบจะยอมดึง #5 พีท(Lv5) มาประกบคู่กับ #2 บาส(Lv2) สู้กับ #1 ต้น(Lv4) + #3 มิว(Lv3) เพื่อให้คะแนนทีมเท่ากันเป๊ะ 7 vs 7 (Diff = 0)',
+  },
+  {
+    mode: 'fair-play',
+    title: '3. Fair Play',
+    tag: 'เกลี่ยจำนวนเกม + มาก่อนได้เล่นก่อน',
+    formula: 'น้ำหนัก "จำนวนเกมวันนี้น้อยกว่า" และ "เวลารอหลังอนุมัติ" สูงสุด แล้วค่อยจัดแบ่งทีมให้สมดุล',
+    bestFor: 'วันที่คนเยอะ สนามจำกัด อยากให้ทุกคนได้ตีจำนวนเกมเท่ากัน',
+    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[5]], // ต้น(4, 0เกม) + นุ่น(1, 0เกม) = 5
+    teamB: [SAMPLE_POOL[1], SAMPLE_POOL[2]], // บาส(2, 0เกม) + มิว(3, 1เกม) = 5
+    why: 'ดันคนที่มี 0 เกมวันนี้ทั้งหมด (#1 ต้น, #2 บาส, #6 นุ่น) ลงสนามก่อนคนที่มี 2 เกม (#5 พีท) และยังแบ่งทีมได้ 5 vs 5 (Diff = 0) อย่างลงตัว',
+  },
+  {
+    mode: 'similar-skill',
+    title: '4. Similar Skill',
+    tag: 'ฝีมือระดับเดียวกันทั้ง 4 คน',
+    formula: 'บีบช่วงฝีมือทั้ง 4 คนให้ห่างกันไม่เกิน 1 เลเวล (Spread ≤ 1) พร้อมดูแลคิว #1',
+    bestFor: 'อยากแยกวงมือตึงชนมือตึง มือใหม่ตีกับมือใหม่',
+    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[2]], // ต้น(4) + มิว(3) = 7
+    teamB: [SAMPLE_POOL[4], SAMPLE_POOL[3]], // พีท(5) + กอล์ฟ(3) = 8 (or Lv3-5 cluster)
+    why: 'จับกลุ่มฝีมือใกล้กัน (#1 ต้น Lv4, #3 มิว Lv3, #4 กอล์ฟ Lv3, #5 พีท Lv5) มาตีด้วยกันเพื่อจังหวะเกมเร็วใกล้เคียงกัน โดยไม่เอามือใหม่ Lv1-2 มาปะทะมือตึง',
+  },
+  {
+    mode: 'skill-gap',
+    title: '5. Skill Gap',
+    tag: 'พี่เลี้ยง (เก่ง+ใหม่) ชน (เก่ง+ใหม่)',
+    formula: 'ให้โบนัสคู่หูในทีมที่ระดับต่างกัน (มือแข็งช่วยแบกมือใหม่) โดยยังคุมคะแนนรวม 2 ฝั่งให้สูสี',
+    bestFor: 'ก๊วนบริษัทหรือก๊วนซ้อมที่อยากให้รุ่นพี่พารุ่นน้องตี',
+    teamA: [SAMPLE_POOL[4], SAMPLE_POOL[5]], // พีท(5) + นุ่น(1) = 6
+    teamB: [SAMPLE_POOL[0], SAMPLE_POOL[1]], // ต้น(4) + บาส(2) = 6
+    why: 'ตั้งใจจับ #5 พีท(Lv5)+#6 นุ่น(Lv1) สู้กับ #1 ต้น(Lv4)+#2 บาส(Lv2) ทำให้ทั้งสองฝั่งมีพี่เลี้ยงคุมเกมเหมือนกันและแต้มรวมเท่ากัน 6 vs 6',
+  },
+  {
+    mode: 'remix',
+    title: '6. Remix',
+    tag: 'สลับหน้าใหม่ทั้งวัน (คูณโทษซ้ำ 3 เท่า)',
+    formula: 'เพิ่มโทษการเจอคู่หูเดิม/คู่แข่งเดิม/คนจากเกมล่าสุดเป็น 3 เท่า เพื่อให้วนเจอเพื่อนใหม่ให้ครบทุกคน',
+    bestFor: 'ก๊วนสังคมที่เน้นตีวนทำความรู้จักเพื่อนใหม่ทั้งคืน',
+    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[3]], // ต้น(4) + กอล์ฟ(3) = 7
+    teamB: [SAMPLE_POOL[1], SAMPLE_POOL[4]], // บาส(2) + พีท(5) = 7
+    why: 'หากต้นเพิ่งคู่กับบาสหรือเจอมิวในเกมก่อนหน้า โหมด Remix จะเปลี่ยนจับต้นคู่กอล์ฟ และให้บาสคู่พีทแทน เพื่อให้ได้หน้าใหม่ครบทุกคู่',
+  },
+  {
+    mode: 'random',
+    title: '7. Random',
+    tag: 'สุ่มสนุก แบบกันคู่ซ้ำวันนี้',
+    formula: 'ดึงคิว #1 เป็นตัวยืนแล้วสุ่มคละผู้เล่นอื่นในหน้าต่างคิว พร้อมเช็กไม่ให้ซ้ำคู่เดิมในวันนี้',
+    bestFor: 'ตีสนุกขำๆ เปลี่ยนบรรยากาศ ไม่ยึดติดระดับฝีมือ',
+    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[5]],
+    teamB: [SAMPLE_POOL[2], SAMPLE_POOL[4]],
+    why: 'ยึด #1 ต้นไว้ไม่ให้รอนาน แล้วสุ่มเลือกอีก 3 คนและแบ่งข้างแบบอิสระ โดยยังป้องกันไม่ให้เกิดคู่หูซ้ำหรือ 4 คนเดิมซ้ำในวันนั้น',
+  },
+  {
+    mode: 'manual',
+    title: '8. Manual',
+    tag: 'แอดมินจัดมือเองทั้งหมด',
+    formula: 'ปิดการสร้างคิวอัตโนมัติ แสดงเฉพาะคู่ที่แอดมินกดเลือก 4 คนจากหน้าคิว',
+    bestFor: 'แข่งขันทัวร์นาเมนต์หรือจัดแมตช์ตามตารางเฉพาะกิจ',
+    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[1]],
+    teamB: [SAMPLE_POOL[2], SAMPLE_POOL[3]],
+    why: 'แอดมินเป็นผู้ควบคุม 100% ว่าจะให้ใครจับคู่ใคร ลงสนามไหน โดยระบบจะยังช่วยแจ้งเตือนถ้าคู่ที่จัดมือไปซ้ำกับประวัติวันนี้',
+  },
+];
+
 const ADMIN_STEPS: GuideStepItem[] = [
   {
-    title: '1. เข้าสู่ระบบ Admin Console',
-    desc: 'ไปที่แท็บ "โปรไฟล์" เลื่อนลงไปที่กล่อง Admin Console แล้วกรอก Admin PIN เพื่อปลดล็อกสิทธิ์จัดการสนาม คิว และการตั้งค่าทั้งหมด',
-    tip: 'สิทธิ์แอดมินซิงค์ผ่านเซิร์ฟเวอร์อย่างปลอดภัย ไม่หายเมื่อรีเฟรช',
-    actionLabel: 'เปิดหน้าโปรไฟล์ / แอดมิน',
+    title: '1. ตรวจเวลาเปิด-ปิดก๊วน & เปิด Auto Approve เมื่อพร้อม',
+    desc: 'ตั้งเวลาเปิด-ปิดก๊วนใน Admin Console และเช็กสวิตช์ "เริ่มนับเวลาจริง & จบแมตช์อัตโนมัติ" ส่วน Auto Approve จะปิดไว้เป็นค่าเริ่มต้น แอดมินค่อยกดเปิดเมื่อพร้อมรับคิวอัตโนมัติ',
+    tip: 'ผู้เล่นที่เช็คอินเข้ามาก่อนเปิด Auto Approve จะรออยู่ในแท็บ "รออนุมัติ" และลำดับคิวจะเริ่มนับเมื่อแอดมินกดอนุมัติ',
+    actionLabel: 'ไปหน้าโปรไฟล์ / Admin Console',
     actionId: 'go-profile',
   },
   {
-    title: '2. เพิ่มสมาชิกให้คนที่ไม่มีมือถือ',
-    desc: 'กด "เพิ่มสมาชิก" (ในหน้าคิวหรือ Admin Console) ค้นหาสมาชิกเก่าเพื่อกดเข้าคิวใน 1 แตะ หรือสลับไปแท็บ "สมาชิกใหม่ / Guest" เพื่อสร้างและอนุมัติเข้าคิวทันที',
-    tip: 'สามารถเพิ่มต่อเนื่องหลายคนได้เลยในหน้าต่างเดียว และปรับระดับฝีมือละเอียดทีละ 0.5 ได้',
+    title: '2. เพิ่มสมาชิกแทนคนที่ไม่มีมือถือ',
+    desc: 'กด "เพิ่มสมาชิก" จากหน้าคิวหรือ Admin Console ค้นหาสมาชิกเก่าแล้วกดเข้าคิวใน 1 คลิก หรือลงทะเบียนสมาชิกใหม่/Guest ได้เลย (อนุมัติเข้าคิวรอทันที)',
+    tip: 'สามารถเพิ่มต่อเนื่องหลายคนได้ในหน้าต่างเดียว และปรับระดับฝีมือละเอียดทีละ 0.5 ก่อนเพิ่มเข้าคิวได้',
     actionLabel: 'เปิดหน้าเพิ่มสมาชิก',
     actionId: 'open-add-member',
   },
   {
-    title: '3. เพิ่ม-ลดคอร์ท & ตั้งเวลาเพิ่มคอร์ทอัตโนมัติ',
-    desc: 'กด "จัดการสนาม" เพื่อเพิ่มหรือลบสนามทันที และใช้ส่วน "ตั้งเวลาเพิ่มสนามอัตโนมัติ" กำหนดชื่อคอร์ทกับเวลา (เช่น Court 4 เวลา 21:00 น.) เมื่อถึงเวลาระบบจะเปิดคอร์ทให้เอง',
-    tip: 'หากเปิด Auto Match อยู่ ระบบจะดึง 4 คนจากคิวลงคอร์ทใหม่ให้อัตโนมัติทันทีที่ถึงเวลา',
+    title: '3. เพิ่ม-ลดสนาม & ตั้งเวลาเพิ่มคอร์ทล่วงหน้า',
+    desc: 'กด "จัดการสนาม" เพื่อเพิ่มหรือลบสนามทันที และตั้งเวลาเพิ่มคอร์ทเสริมล่วงหน้า (เช่น Court 4 เปิดตอน 21:00 น.) เมื่อถึงเวลาระบบจะเปิดสนามให้อัตโนมัติ',
+    tip: 'หากเปิด Auto Match อยู่ ระบบจะดึง 4 คนจากคิวลงคอร์ทที่เปิดใหม่ทันทีเมื่อถึงเวลา',
     actionLabel: 'เปิดหน้าจัดการสนาม',
     actionId: 'open-court-manager',
   },
   {
-    title: '4. เลือกโหมดจับคู่, สลับคน, และสุ่มคู่ใหม่',
-    desc: 'เลือกโหมดจัดคู่ได้ 8 แบบใน Admin Console ที่หน้าสนามแอดมินแตะชื่อผู้เล่นในคิวถัดไปเพื่อสลับตำแหน่ง กดล็อกคิว หรือกดปุ่มสุ่มคู่ใหม่ (คำนวณฝั่งเซิร์ฟเวอร์โดยเลี่ยงคู่ซ้ำวันนี้)',
-    tip: 'โหมด Smart เหมาะกับก๊วนทั่วไป ส่วน Fair Play เหมาะกับวันที่คนเยอะอยากเกลี่ยเกมให้เท่ากัน',
+    title: '4. เลือกโหมดจับคู่ & ปรับคิวก่อนลงสนาม',
+    desc: 'เลือกโหมดจัดคู่ที่เหมาะกับวันนั้น (Smart / Balanced / Fair Play / Similar / Skill Gap / Remix / Random / Manual) แตะชื่อบนการ์ดคิวถัดไปเพื่อสลับคน กดล็อกคิว หรือกดสุ่มคู่ใหม่ได้',
+    tip: 'หากจัดคนลงคอร์ทก่อนเวลาเปิดก๊วน แล้วยังอยากเริ่มตีเลย ให้กด "เริ่มตีก่อนเวลา" บนการ์ดคอร์ทนั้น',
     actionLabel: 'ไปหน้าสนาม',
     actionId: 'go-home',
   },
   {
-    title: '5. ตั้งเวลาเปิด-ปิดก๊วน & เตือนออกคิวทุก 30 นาที',
-    desc: 'ตั้งเวลาเปิด-ปิดก๊วน (เวลาไทย) และเปิดสวิตช์ "เริ่มนับเวลาจริง & จบแมตช์อัตโนมัติตามเวลา" พร้อมเปิดสวิตช์ "เตือนออกคิวทุก 30 นาที" หรือกดส่งเตือนทันทีได้ตลอด',
-    tip: 'ถ้าต้องการเริ่มนับเวลาก่อนเวลาเปิดก๊วน สามารถกด "เริ่มตีก่อนเวลา" บนการ์ดคอร์ทนั้นได้',
-    actionLabel: 'ไปตั้งค่าในโปรไฟล์',
-    actionId: 'go-profile',
-  },
-  {
-    title: '6. เปิด Live Board & Export รายงานประจำวัน',
-    desc: 'กด "Live Board" เพื่อแสดงคอร์ทและคิวถัดไปเต็มจอบนทีวี/แท็บเล็ต (พร้อมจอกันดับ) และดูสถิติหรือดาวน์โหลด CSV รายวันได้ที่เมนู Analytics / Daily Report',
-    tip: 'หลังจบก๊วนกด "รีเซ็ตระบบรายวัน" เพื่อล้างคิวค้างสำหรับวันถัดไปโดยไม่ลบประวัติสะสม',
+    title: '5. เปิดแจ้งเตือนออกคิวทุก 30 นาที & Live Board',
+    desc: 'เปิดสวิตช์ "เตือนออกคิวทุก 30 นาที" เพื่อกันคนลืมออกคิวตอนกลับบ้าน และเปิด "Live Board" เต็มจอบนทีวีหรือแท็บเล็ตข้างสนาม',
+    tip: 'สามารถกดปุ่ม "ส่งแจ้งเตือนอย่าลืมออกคิวทันที" ได้ทุกเมื่อจาก Admin Console',
     actionLabel: 'เปิด Live Board',
     actionId: 'open-live-board',
   },
+  {
+    title: '6. ปิดก๊วน, Export รายงาน และรีเซ็ตรายวัน',
+    desc: 'เมื่อถึง PlayEndTime ระบบจะจบทุกแมตช์ให้อัตโนมัติ แอดมินสามารถดูกราฟ Analytics, ดาวน์โหลด CSV รายวัน และกด "รีเซ็ตระบบรายวัน" เพื่อเตรียมวันถัดไป',
+    tip: 'การรีเซ็ตรายวันจะล้างเฉพาะคิว/คอร์ท/ตั้งเวลาคอร์ท และรีเซ็ต Auto Approve เป็นปิด แต่จะเก็บประวัติสะสมของผู้เล่นทุกคนไว้ครบถ้วน',
+    actionLabel: 'ไปหน้า Admin Console',
+    actionId: 'go-profile',
+  },
 ];
+
+function MiniPlayerBadge({ p }: { p: SamplePlayer }) {
+  const theme = getSkillTheme(p.lv);
+  return (
+    <div className={`px-2 py-1.5 rounded-xl flex items-center justify-between gap-1 text-[11px] font-extrabold ${theme.pill}`}>
+      <span className="flex items-center gap-1 min-w-0 truncate">
+        <span className={`w-2 h-2 rounded-full shrink-0 ${theme.dot}`} />
+        <span className="truncate">
+          #{p.rank} {p.name}
+        </span>
+      </span>
+      <span className={`shrink-0 text-[9px] font-black px-1.5 py-0.5 rounded-md ${theme.lvBadge}`}>
+        Lv{p.lv}
+      </span>
+    </div>
+  );
+}
 
 export default function AppGuideModal({
   isOpen,
@@ -256,13 +377,17 @@ export default function AppGuideModal({
   admin,
   onTriggerAction,
 }: AppGuideModalProps) {
-  const [activeSection, setActiveSection] = useState<'features' | 'logic' | 'guide'>('features');
-  const [guideRole, setGuideRole] = useState<'player' | 'admin'>(admin ? 'admin' : 'player');
+  // Regular users ALWAYS stay in 'player' view. Admins can switch between 'admin' (default) and 'player'.
+  const [viewRole, setViewRole] = useState<'player' | 'admin'>(admin ? 'admin' : 'player');
+  const [playerTab, setPlayerTab] = useState<'basics' | 'guide'>('basics');
+  const [adminTab, setAdminTab] = useState<'features' | 'logic' | 'guide'>('logic');
   const [stepIdx, setStepIdx] = useState(0);
 
   useEffect(() => {
     if (!isOpen) return;
-    setGuideRole(admin ? 'admin' : 'player');
+    setViewRole(admin ? 'admin' : 'player');
+    setPlayerTab('basics');
+    setAdminTab('logic');
     setStepIdx(0);
   }, [isOpen, admin]);
 
@@ -277,7 +402,8 @@ export default function AppGuideModal({
 
   if (!isOpen) return null;
 
-  const currentSteps = guideRole === 'admin' ? ADMIN_STEPS : PLAYER_STEPS;
+  const isAdminView = admin && viewRole === 'admin';
+  const currentSteps = isAdminView ? ADMIN_STEPS : PLAYER_STEPS;
   const activeStep = currentSteps[Math.min(stepIdx, currentSteps.length - 1)];
   const currentMode = state?.matchMode || 'smart';
 
@@ -294,7 +420,7 @@ export default function AppGuideModal({
 
   return (
     <div
-      className="fixed inset-0 z-[145] bg-slate-950/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[145] bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={onClose}
     >
       <div
@@ -302,20 +428,28 @@ export default function AppGuideModal({
         aria-modal="true"
         aria-labelledby="app-guide-title"
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-2xl bg-white dark:bg-[#0b1528] rounded-t-[28px] sm:rounded-[28px] shadow-2xl border border-blue-100 dark:border-blue-400/20 overflow-hidden max-h-[90vh] flex flex-col"
+        className="w-full sm:max-w-2xl bg-white dark:bg-[#0b1528] rounded-t-[28px] sm:rounded-[28px] shadow-2xl border border-blue-200 dark:border-blue-400/25 overflow-hidden max-h-[90vh] flex flex-col"
       >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-blue-100/90 dark:border-white/[0.08] bg-gradient-to-r from-blue-600/[0.09] via-sky-500/[0.05] to-transparent flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-blue-600 to-sky-500 text-white flex items-center justify-center shadow-sm">
-              <BookOpen className="w-4 h-4" />
+        <div className="px-5 py-4 border-b border-blue-100 dark:border-white/10 bg-blue-50/70 dark:bg-slate-900/90 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`w-9 h-9 rounded-2xl text-white flex items-center justify-center shadow-sm shrink-0 ${
+                isAdminView
+                  ? 'bg-gradient-to-br from-indigo-600 to-blue-600'
+                  : 'bg-gradient-to-br from-blue-600 to-sky-500'
+              }`}
+            >
+              {isAdminView ? <ShieldCheck className="w-4 h-4" /> : <BookOpen className="w-4 h-4" />}
             </div>
-            <div>
-              <h3 id="app-guide-title" className="font-extrabold text-base text-slate-900 dark:text-white leading-tight">
-                คู่มือ & ความสามารถแอปทั้งหมด
+            <div className="min-w-0">
+              <h3 id="app-guide-title" className="font-extrabold text-base text-slate-900 dark:text-white leading-tight truncate">
+                {isAdminView ? 'คู่มือแอดมินแบบละเอียด & Logic จับคู่' : 'คู่มือการใช้งานสำหรับผู้เล่น'}
               </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                ดูฟีเจอร์ทั้งหมด, Logic การจับคู่ 8 โหมด และโหมดไกด์ใช้งานทีละขั้น
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                {isAdminView
+                  ? 'อธิบายทุกฟีเจอร์แอดมิน หลักคำนวณคู่ + ตัวอย่างคู่จริงครบ 8 โหมด'
+                  : 'วิธีใช้งานคิว แจ้งเตือน สถิติส่วนตัว และโหมดไกด์ทีละขั้น'}
               </p>
             </div>
           </div>
@@ -323,48 +457,110 @@ export default function AppGuideModal({
             type="button"
             onClick={onClose}
             aria-label="ปิดคู่มือแอป"
-            className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.15] text-slate-600 dark:text-slate-300 flex items-center justify-center transition"
+            className="w-8 h-8 rounded-full bg-white hover:bg-slate-100 dark:bg-white/10 dark:hover:bg-white/20 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-white/10 flex items-center justify-center transition shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Section Tabs */}
-        <div className="px-5 pt-3.5 shrink-0">
-          <div className="grid grid-cols-3 p-1 rounded-2xl bg-blue-50/80 dark:bg-white/[0.05] border border-blue-100 dark:border-white/[0.08] gap-1">
-            {[
-              { id: 'features' as const, label: 'ความสามารถแอป', icon: Layers },
-              { id: 'logic' as const, label: 'Logic จับคู่', icon: Cpu },
-              { id: 'guide' as const, label: 'โหมดไกด์', icon: Compass },
-            ].map(({ id, label, icon: Icon }) => (
+        {/* Admin-only Role Switcher */}
+        {admin && (
+          <div className="px-5 pt-3 shrink-0">
+            <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-white/10 gap-1">
               <button
-                key={id}
                 type="button"
-                onClick={() => setActiveSection(id)}
-                className={`py-2.5 px-2 rounded-xl text-xs font-extrabold transition flex items-center justify-center gap-1.5 ${
-                  activeSection === id
-                    ? 'bg-gradient-to-b from-blue-600 to-blue-700 text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-blue-700'
+                onClick={() => {
+                  setViewRole('admin');
+                  setStepIdx(0);
+                }}
+                className={`py-2 px-3 rounded-xl text-xs font-extrabold transition flex items-center justify-center gap-1.5 ${
+                  viewRole === 'admin'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-slate-700 dark:text-slate-300 hover:text-indigo-700'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{label}</span>
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>โหมดคู่มือแอดมิน (ละเอียด)</span>
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setViewRole('player');
+                  setStepIdx(0);
+                }}
+                className={`py-2 px-3 rounded-xl text-xs font-extrabold transition flex items-center justify-center gap-1.5 ${
+                  viewRole === 'player'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-slate-700 dark:text-slate-300 hover:text-blue-700'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>มุมมองผู้เล่นทั่วไป</span>
+              </button>
+            </div>
           </div>
+        )}
+
+        {/* Section Tabs */}
+        <div className="px-5 pt-3 shrink-0">
+          {isAdminView ? (
+            <div className="grid grid-cols-3 p-1 rounded-2xl bg-blue-50 dark:bg-white/5 border border-blue-100 dark:border-white/10 gap-1">
+              {[
+                { id: 'logic' as const, label: 'Logic + ตัวอย่างคู่', icon: Cpu },
+                { id: 'features' as const, label: 'ทุกฟีเจอร์แอดมิน', icon: Layers },
+                { id: 'guide' as const, label: 'ไกด์แอดมิน', icon: Compass },
+              ].map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setAdminTab(id)}
+                  className={`py-2 px-2 rounded-xl text-xs font-extrabold transition flex items-center justify-center gap-1.5 ${
+                    adminTab === id
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-700 dark:text-slate-300 hover:text-blue-700'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{label}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 p-1 rounded-2xl bg-blue-50 dark:bg-white/5 border border-blue-100 dark:border-white/10 gap-1">
+              {[
+                { id: 'basics' as const, label: 'วิธีใช้งาน & สิ่งที่ต้องรู้', icon: BookOpen },
+                { id: 'guide' as const, label: 'โหมดไกด์ทีละขั้น', icon: Compass },
+              ].map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setPlayerTab(id)}
+                  className={`py-2 px-2 rounded-xl text-xs font-extrabold transition flex items-center justify-center gap-1.5 ${
+                    playerTab === id
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-700 dark:text-slate-300 hover:text-blue-700'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{label}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Scrollable Content */}
         <div className="p-5 overflow-y-auto flex-1 space-y-4">
-          {activeSection === 'features' && (
+          {/* ==================== PLAYER VIEW ==================== */}
+          {!isAdminView && playerTab === 'basics' && (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {FEATURE_CARDS.map((item) => {
+                {PLAYER_FEATURES.map((item) => {
                   const Icon = item.icon;
                   return (
                     <div
                       key={item.title}
-                      className="p-4 rounded-2xl bg-blue-50/45 dark:bg-white/[0.04] border border-blue-100/90 dark:border-white/[0.08] space-y-2"
+                      className="p-4 rounded-2xl bg-blue-50/70 dark:bg-white/5 border border-blue-100 dark:border-white/10 space-y-2"
                     >
                       <div className="flex items-center gap-2.5">
                         <div
@@ -376,7 +572,7 @@ export default function AppGuideModal({
                           {item.title}
                         </h4>
                       </div>
-                      <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                      <p className="text-[11px] text-slate-700 dark:text-slate-200 leading-relaxed">
                         {item.desc}
                       </p>
                     </div>
@@ -384,9 +580,9 @@ export default function AppGuideModal({
                 })}
               </div>
 
-              {/* Skill Color System Reference */}
-              <div className="p-4 rounded-2xl bg-white dark:bg-white/[0.03] border border-blue-100 dark:border-white/[0.08] space-y-2.5">
-                <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+              {/* Skill Color Reference */}
+              <div className="p-4 rounded-2xl bg-white dark:bg-white/5 border border-blue-100 dark:border-white/10 space-y-2.5">
+                <div className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4 text-blue-600 dark:text-sky-400" />
                   ความหมายสีระดับฝีมือ (Skill Level)
                 </div>
@@ -402,7 +598,7 @@ export default function AppGuideModal({
                           <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${theme.dot}`} />
                           <span className="text-xs font-black">Lv {s.lv}</span>
                         </div>
-                        <div className="text-[10px] font-bold opacity-85 sm:leading-tight text-right sm:text-left">
+                        <div className="text-[10px] font-bold opacity-90 sm:leading-tight text-right sm:text-left">
                           {s.name} ({s.colorNote})
                         </div>
                       </div>
@@ -413,103 +609,201 @@ export default function AppGuideModal({
             </>
           )}
 
-          {activeSection === 'logic' && (
-            <>
-              {/* Core Rules */}
-              <div className="p-4 rounded-2xl bg-gradient-to-br from-blue-600/[0.08] via-sky-500/[0.05] to-transparent border border-blue-200/80 dark:border-blue-400/25 space-y-2.5">
+          {/* ==================== ADMIN: ALL FEATURES ==================== */}
+          {isAdminView && adminTab === 'features' && (
+            <div className="space-y-4">
+              {ADMIN_FEATURES_LIST.map((group) => (
+                <div key={group.category} className="space-y-2.5">
+                  <h4 className="text-xs font-extrabold text-blue-900 dark:text-sky-300 px-0.5 flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+                    {group.category}
+                  </h4>
+                  <div className="space-y-2">
+                    {group.items.map((item) => (
+                      <div
+                        key={item.name}
+                        className="p-3.5 rounded-2xl bg-blue-50/60 dark:bg-white/5 border border-blue-100 dark:border-white/10 space-y-1"
+                      >
+                        <div className="text-xs font-extrabold text-slate-900 dark:text-white">
+                          {item.name}
+                        </div>
+                        <p className="text-[11px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                          {item.detail}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* ==================== ADMIN: MATCHMAKING LOGIC + EXAMPLES ==================== */}
+          {isAdminView && adminTab === 'logic' && (
+            <div className="space-y-4">
+              {/* Core 4 Pillars */}
+              <div className="p-4 rounded-2xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-500/30 space-y-2.5">
                 <div className="text-xs font-extrabold text-blue-950 dark:text-sky-200 flex items-center gap-1.5">
                   <Cpu className="w-4 h-4 text-blue-600 dark:text-sky-400" />
-                  หลักการทำงานของเอนจินจัดคู่อัจฉริยะ
+                  หลักการคำนวณคู่ของเอนจิน (ใช้ร่วมกันทุกโหมด)
                 </div>
-                <ul className="space-y-1.5 text-[11px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                <ul className="space-y-1.5 text-[11px] text-slate-800 dark:text-slate-100 leading-relaxed">
                   <li className="flex items-start gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400 shrink-0 mt-0.5" />
                     <span>
-                      <b>นับเฉพาะวันปัจจุบัน:</b> ใช้เฉพาะรายชื่อในคิววันนี้ ประวัติการตีวันนี้ และจำนวนเกมวันนี้เท่านั้น ไม่นำสถิติวันก่อนมาปน
+                      <b>1. มาก่อนได้เล่นก่อน (FIFO นับจากเวลาอนุมัติหลังเช็คอิน):</b> คิวเรียงตามเวลาที่แอดมินกดอนุมัติเข้าคิว (หรือเวลาที่เพิ่งจบเกมล่าสุด) คิว #1 มีคะแนนยึดหน้าคิวสูงมากเพื่อไม่ให้โดนแซง
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400 shrink-0 mt-0.5" />
                     <span>
-                      <b>กันคู่ซ้ำและคู่แข่งติดกัน:</b> หลีกเลี่ยงคู่หูเดิม ก๊วน 4 คนเดิม และลดการเจอคนเดิมซ้ำในเกมถัดไปทันที
+                      <b>2. นับเฉพาะคิวและประวัติวันนี้เท่านั้น:</b> ไม่เอาคิวค้างเมื่อวานหรือประวัติการตีวันก่อนมาคำนวณปน
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400 shrink-0 mt-0.5" />
                     <span>
-                      <b>คำนวณพร้อมกัน 2 สนาม (Joint 8-Player):</b> เมื่อเหลือ 8 คนสุดท้าย ระบบคำนวณแบ่ง 2 แมตช์พร้อมกัน (35 รูปแบบ) ไม่ให้คู่สุดท้ายพังหรือซ้ำ
+                      <b>3. กันคู่ซ้ำแบบ 2 ชั้น (Strict -&gt; Relaxed):</b> รอบแรกห้ามคู่หูซ้ำและก๊วน 4 คนเดิมซ้ำเด็ดขาด พร้อมลดโอกาสเจอคนจากเกมล่าสุด หากคนเหลือน้อยจริงจึงค่อยผ่อนปรนโดยเลือกคู่ที่ซ้ำน้อยสุดเพื่อให้คิวไม่ตัน
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400 shrink-0 mt-0.5" />
                     <span>
-                      <b>กันคิวแรกหลุด & สุ่มใหม่ฝั่งเซิร์ฟเวอร์:</b> คิวที่รอนานสุดจะได้สิทธิ์ลงก่อนเสมอ และกดสุ่มใหม่จะตัดคู่นั้นทิ้งแล้วเลือกคู่ใหม่ที่ไม่ซ้ำ
+                      <b>4. คำนวณพร้อมกัน 2 สนามเมื่อเหลือ 8 คน (Joint 8-Player):</b> ตรวจครบทั้ง 35 รูปแบบการแบ่ง 2 แมตช์พร้อมกัน ไม่ให้แมตช์ที่สองเหลือเศษคู่พังหรือซ้ำ
                     </span>
                   </li>
                 </ul>
               </div>
 
-              {/* All 8 Modes */}
-              <div className="space-y-2">
-                <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200 px-0.5">
-                  โหมดการจับคู่ทั้งหมด (8 รูปแบบ)
+              {/* Sample Queue Pool Context */}
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 space-y-2">
+                <div className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100">
+                  สมมติคิวรอปัจจุบัน (เรียงตามเวลาที่อนุมัติหลังเช็คอิน):
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {MATCH_MODES_INFO.map((m) => {
-                    const isActiveMode = currentMode === m.mode;
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  {SAMPLE_POOL.map((p) => {
+                    const theme = getSkillTheme(p.lv);
                     return (
                       <div
-                        key={m.mode}
-                        className={`p-3.5 rounded-2xl border space-y-1.5 ${
-                          isActiveMode
-                            ? 'bg-blue-50/90 dark:bg-blue-500/15 border-blue-400 dark:border-blue-400/50 ring-1 ring-blue-400/40'
-                            : 'bg-white dark:bg-white/[0.04] border-slate-200/90 dark:border-white/[0.08]'
-                        }`}
+                        key={p.rank}
+                        className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 flex items-center justify-between gap-1 text-[11px]"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-extrabold text-slate-900 dark:text-white">
-                            {m.title}
-                          </span>
-                          <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                              isActiveMode
-                                ? 'bg-blue-600 text-white'
-                                : 'bg-blue-100/80 dark:bg-white/[0.08] text-blue-800 dark:text-sky-300'
-                            }`}
-                          >
-                            {isActiveMode ? 'กำลังใช้อยู่' : m.tag}
-                          </span>
+                        <div className="min-w-0">
+                          <div className="font-extrabold text-slate-900 dark:text-white truncate">
+                            #{p.rank} {p.name}
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                            รอ {p.waitMin}น. · {p.games} เกม
+                          </div>
                         </div>
-                        <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                          {m.summary}
-                        </p>
-                        <p className="text-[10px] font-bold text-blue-700 dark:text-sky-300">
-                          เหมาะกับ: {m.bestFor}
-                        </p>
+                        <span className={`shrink-0 text-[10px] font-black px-1.5 py-0.5 rounded-md ${theme.lvBadge}`}>
+                          Lv{p.lv}
+                        </span>
                       </div>
                     );
                   })}
                 </div>
               </div>
-            </>
+
+              {/* All 8 Modes with Visual Matchup Examples */}
+              <div className="space-y-3">
+                <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100 px-0.5">
+                  ตัวอย่างการจัดคู่จริงของทั้ง 8 โหมด (จากคิวจำลองด้านบน)
+                </div>
+
+                {ADMIN_MODE_EXAMPLES.map((m) => {
+                  const isActiveMode = currentMode === m.mode;
+                  const sumA = m.teamA[0].lv + m.teamA[1].lv;
+                  const sumB = m.teamB[0].lv + m.teamB[1].lv;
+                  const diff = Math.abs(sumA - sumB);
+
+                  return (
+                    <div
+                      key={m.mode}
+                      className={`p-4 rounded-2xl border space-y-3 ${
+                        isActiveMode
+                          ? 'bg-blue-50/90 dark:bg-blue-950/40 border-blue-500 ring-1 ring-blue-400/40'
+                          : 'bg-white dark:bg-white/5 border-slate-200 dark:border-white/10'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+                          {m.title}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                            isActiveMode
+                              ? 'bg-blue-600 text-white'
+                              : 'bg-blue-100 dark:bg-white/10 text-blue-800 dark:text-sky-300'
+                          }`}
+                        >
+                          {isActiveMode ? 'โหมดที่ใช้อยู่ตอนนี้' : m.tag}
+                        </span>
+                      </div>
+
+                      <p className="text-[11px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                        <b>หลักคำนวณ:</b> {m.formula}
+                      </p>
+
+                      {/* Visual Sample Matchup */}
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200/90 dark:border-white/10 space-y-2">
+                        <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                          <span>ตัวอย่างคู่ที่ได้</span>
+                          <span className="font-mono text-blue-700 dark:text-sky-300">
+                            ทีม A ({sumA}) vs ทีม B ({sumB}) · Diff = {diff}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-2">
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <MiniPlayerBadge p={m.teamA[0]} />
+                            <MiniPlayerBadge p={m.teamA[1]} />
+                          </div>
+                          <div className="text-center">
+                            <span className="inline-block px-2 py-0.5 rounded-full bg-blue-700 text-white text-[10px] font-black">
+                              VS
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <MiniPlayerBadge p={m.teamB[0]} />
+                            <MiniPlayerBadge p={m.teamB[1]} />
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-snug pt-0.5">
+                          <b className="text-blue-700 dark:text-sky-300">ทำไมจัดแบบนี้:</b> {m.why}
+                        </p>
+                      </div>
+
+                      <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                        เหมาะกับ: {m.bestFor}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           )}
 
-          {activeSection === 'guide' && (
+          {/* ==================== STEP-BY-STEP GUIDE (PLAYER OR ADMIN) ==================== */}
+          {((!isAdminView && playerTab === 'guide') || (isAdminView && adminTab === 'guide')) && (
             <div className="space-y-4">
-              {/* Interactive Screen Tour Launch Banner */}
+              {/* Interactive Tour Launch Banner */}
               <div className="p-4 rounded-2xl bg-gradient-to-r from-blue-600 to-sky-500 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md">
                 <div className="space-y-0.5">
                   <div className="text-xs font-extrabold flex items-center gap-1.5">
                     <Compass className="w-4 h-4" />
-                    โหมดไกด์พาชมหน้าจอจริง (Interactive Tour)
+                    {isAdminView
+                      ? 'ทัวร์หน้าจอแอดมิน (Admin Interactive Tour)'
+                      : 'ทัวร์หน้าจอผู้เล่น (Player Interactive Tour)'}
                   </div>
-                  <p className="text-[11px] text-blue-50/90 leading-snug">
-                    สลับพาดูทีละแท็บ (สนาม → คิว → แจ้งเตือน → โปรไฟล์) พร้อมคำอธิบายบนหน้าจอจริง
+                  <p className="text-[11px] text-blue-50 leading-snug">
+                    {isAdminView
+                      ? 'พาดูจุดคุมคิว, อนุมัติ, เพิ่มสมาชิก, ตั้งเวลาคอร์ท และ Admin Console บนหน้าจอจริงทีละแท็บ'
+                      : 'พาดูจุด Check In, เช็กคิว, เปิดแจ้งเตือน และดูสถิติสะสมของคุณบนหน้าจอจริงทีละแท็บ'}
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => runAction('start-tour')}
+                  onClick={() => runAction(isAdminView ? 'start-admin-tour' : 'start-player-tour')}
                   className="shrink-0 px-4 py-2.5 rounded-xl bg-white hover:bg-blue-50 text-blue-700 text-xs font-extrabold transition active:scale-95 flex items-center justify-center gap-1.5"
                 >
                   <Compass className="w-4 h-4" />
@@ -517,41 +811,10 @@ export default function AppGuideModal({
                 </button>
               </div>
 
-              {/* Role Toggle */}
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-white/[0.06] gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setGuideRole('player');
-                      setStepIdx(0);
-                    }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition flex items-center gap-1.5 ${
-                      guideRole === 'player'
-                        ? 'bg-white dark:bg-blue-600 text-blue-700 dark:text-white shadow-sm'
-                        : 'text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    <Users className="w-3.5 h-3.5" />
-                    <span>ไกด์ผู้เล่น ({PLAYER_STEPS.length} ขั้น)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setGuideRole('admin');
-                      setStepIdx(0);
-                    }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition flex items-center gap-1.5 ${
-                      guideRole === 'admin'
-                        ? 'bg-white dark:bg-blue-600 text-blue-700 dark:text-white shadow-sm'
-                        : 'text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>ไกด์แอดมิน ({ADMIN_STEPS.length} ขั้น)</span>
-                  </button>
-                </div>
-
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                  {isAdminView ? 'ขั้นตอนสำหรับแอดมิน' : 'ขั้นตอนสำหรับผู้เล่น'}
+                </span>
                 <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
                   ขั้นตอนที่ {stepIdx + 1} / {currentSteps.length}
                 </span>
@@ -568,21 +831,21 @@ export default function AppGuideModal({
                     className={`h-2 flex-1 rounded-full transition-all ${
                       idx <= stepIdx
                         ? 'bg-blue-600 dark:bg-sky-400'
-                        : 'bg-blue-100 dark:bg-white/[0.1]'
+                        : 'bg-blue-100 dark:bg-white/10'
                     }`}
                   />
                 ))}
               </div>
 
               {/* Active Step Card */}
-              <div className="p-5 rounded-2xl bg-blue-50/55 dark:bg-white/[0.04] border border-blue-200/80 dark:border-white/[0.09] space-y-3">
+              <div className="p-5 rounded-2xl bg-blue-50/70 dark:bg-white/5 border border-blue-200 dark:border-white/10 space-y-3">
                 <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
                   {activeStep.title}
                 </h4>
                 <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
                   {activeStep.desc}
                 </p>
-                <div className="p-3 rounded-xl bg-white/90 dark:bg-slate-900/70 border border-blue-100 dark:border-white/[0.08] text-[11px] font-semibold text-blue-800 dark:text-sky-300 flex items-start gap-2">
+                <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-blue-100 dark:border-white/10 text-[11px] font-semibold text-blue-800 dark:text-sky-300 flex items-start gap-2">
                   <Sparkles className="w-3.5 h-3.5 shrink-0 mt-0.5 text-blue-600 dark:text-sky-400" />
                   <span>เคล็ดลับ: {activeStep.tip}</span>
                 </div>
@@ -611,7 +874,7 @@ export default function AppGuideModal({
                   type="button"
                   disabled={stepIdx === 0}
                   onClick={() => setStepIdx((s) => Math.max(0, s - 1))}
-                  className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] disabled:opacity-40 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 transition"
+                  className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 disabled:opacity-40 text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center gap-1.5 transition"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>ก่อนหน้า</span>
@@ -644,6 +907,10 @@ export default function AppGuideModal({
   );
 }
 
+/* ============================================================================
+ * 3. SEPARATE INTERACTIVE TOURS (Player vs Admin) WITH HIGH-CONTRAST CARD
+ * ========================================================================== */
+
 export type TourStepConfig = {
   tab: 'home' | 'queue' | 'notifications' | 'profile';
   title: string;
@@ -651,61 +918,97 @@ export type TourStepConfig = {
   badge: string;
 };
 
-export const INTERACTIVE_TOUR_STEPS: TourStepConfig[] = [
+export const PLAYER_TOUR_STEPS: TourStepConfig[] = [
   {
     tab: 'home',
-    badge: '1/4 · หน้าสนาม',
-    title: 'เช็คอิน, ดูสนามสด และคิวถัดไป',
-    body: 'กด Check In / ออกคิวได้ที่การ์ดด้านบน ดูเวลาเล่นจริงของแต่ละคอร์ท (รอเริ่มตีอัตโนมัติตามเวลาเปิดก๊วน) และดูคู่ถัดไปแบบเรียลไทม์',
+    badge: 'ไกด์ผู้เล่น 1/4 · หน้าสนาม',
+    title: 'เช็คอิน ดูสนาม และรอบลงเล่นของคุณ',
+    body: 'กด Check In ที่การ์ดด้านบนเพื่อเข้าคิว ดูเวลาเล่นของแต่ละสนาม (รอเริ่มตีอัตโนมัติตามเวลาเปิดก๊วน) และเช็กคู่ถัดไปของคุณได้ที่นี่',
   },
   {
     tab: 'queue',
-    badge: '2/4 · หน้าคิว',
-    title: 'ดูลำดับคิวรอ & อนุมัติผู้เล่น',
-    body: 'ตรวจสอบอันดับคิว จำนวนเกมที่เล่นวันนี้ และป้ายอารมณ์เพื่อนร่วมก๊วน แอดมินสามารถเพิ่มสมาชิกแทนคนไม่มีมือถือ เลื่อนคิว พักคิว หรือเลือก 4 คนจับคู่เองได้ที่นี่',
+    badge: 'ไกด์ผู้เล่น 2/4 · หน้าคิว',
+    title: 'เช็กลำดับคิวรอ (มาก่อนได้เล่นก่อน)',
+    body: 'ดูอันดับคิวของคุณ เวลาที่เข้าคิวหลังได้รับการอนุมัติ จำนวนเกมที่เล่นวันนี้ และป้ายอารมณ์ของเพื่อนๆ ในก๊วน',
   },
   {
     tab: 'notifications',
-    badge: '3/4 · การแจ้งเตือน',
-    title: 'เปิดแจ้งเตือนบนอุปกรณ์และดูประวัติ',
-    body: 'กดเปิดสิทธิ์แจ้งเตือนเพื่อรับเสียงเตือนเมื่อใกล้ถึงคิว, ลงสนาม และเตือนทุก 30 นาทีอย่าลืมออกคิวหากเลิกเล่นแล้ว',
+    badge: 'ไกด์ผู้เล่น 3/4 · การแจ้งเตือน',
+    title: 'เปิดแจ้งเตือนบนมือถือ',
+    body: 'กดเปิดใช้งานแจ้งเตือนเพื่อรับเสียงเตือนทันทีเมื่อใกล้ถึงคิว, เมื่อลงคอร์ท และแจ้งเตือนหากลืมกดออกคิวตอนเลิกเล่น',
   },
   {
     tab: 'profile',
-    badge: '4/4 · โปรไฟล์ & แอดมิน',
-    title: 'สถิติสะสมส่วนตัว & แผงควบคุมแอดมิน',
-    body: 'ดูเกมวันนี้และสถิติสะสมทั้งหมดของคุณ ส่วนแอดมินสามารถเลือกโหมดจับคู่ทั้ง 8 แบบ จัดการ/ตั้งเวลาเพิ่มคอร์ท ตั้งเวลาเปิด-ปิดก๊วน และ Export CSV ได้จากหน้านี้',
+    badge: 'ไกด์ผู้เล่น 4/4 · โปรไฟล์ส่วนตัว',
+    title: 'สถิติวันนี้, สถิติสะสม และปุ่มออกคิว',
+    body: 'ดูเกมและเวลาเล่นสะสมทั้งหมดของตัวเอง เปลี่ยนป้ายอารมณ์วันนี้ และกดออกคิวด้วยชื่อหรือรหัสได้จากหน้านี้',
+  },
+];
+
+export const ADMIN_TOUR_STEPS: TourStepConfig[] = [
+  {
+    tab: 'home',
+    badge: 'ไกด์แอดมิน 1/4 · หน้าสนาม',
+    title: 'คุมคอร์ท, สลับคน, ล็อกคิว และสุ่มคู่ใหม่',
+    body: 'แตะชื่อผู้เล่น 2 คนในคิวถัดไปเพื่อสลับตำแหน่ง กดล็อกคิวหรือสุ่มใหม่ (เซิร์ฟเวอร์เลี่ยงคู่ซ้ำวันนี้) กด "เริ่มตีก่อนเวลา" หรือ "จบแมตช์" และใช้ปุ่มลัดจัดการคอร์ทด้านล่างได้ทันที',
+  },
+  {
+    tab: 'queue',
+    badge: 'ไกด์แอดมิน 2/4 · หน้าคิว & อนุมัติ',
+    title: 'เพิ่มสมาชิกแทนคนไม่มีมือถือ & อนุมัติเข้าคิว',
+    body: 'กดปุ่ม "เพิ่มสมาชิก" มุมขวาบนเพื่อเพิ่มสมาชิกเก่า/ใหม่ได้ทันที ส่วนแท็บ "รออนุมัติ" เมื่อกดอนุมัติระบบจะเริ่มนับเวลาคิวมาก่อนได้เล่นก่อนตั้งแต่ตอนนั้น',
+  },
+  {
+    tab: 'notifications',
+    badge: 'ไกด์แอดมิน 3/4 · การแจ้งเตือน',
+    title: 'ตรวจสอบสิทธิ์และทดสอบ Push ของเซิร์ฟเวอร์',
+    body: 'เช็กสถานะเปิด-ปิดแจ้งเตือนกลางของก๊วน (EnableNotify) และกด "ทดสอบ Push (Admin)" เพื่อตรวจว่าระบบส่งแจ้งเตือนทำงานปกติ',
+  },
+  {
+    tab: 'profile',
+    badge: 'ไกด์แอดมิน 4/4 · Admin Console',
+    title: 'ตั้งค่าทั้งหมด, โหมดจับคู่ 8 แบบ & ตั้งเวลาเพิ่มคอร์ท',
+    body: 'เลือกโหมดจับคู่, เปิด-ปิด Auto Approve (เริ่มทำงานหลังเปิดเท่านั้น), เปิดเตือนออกคิวทุก 30 นาที, จัดการ/ตั้งเวลาเพิ่มคอร์ท, เปิด Live Board และ Export รายงาน CSV ได้ครบที่นี่',
   },
 ];
 
 export function InteractiveGuideBar({
+  role,
   stepIndex,
   onNext,
   onPrev,
   onClose,
 }: {
+  role: 'player' | 'admin';
   stepIndex: number;
   onNext: () => void;
   onPrev: () => void;
   onClose: () => void;
 }) {
-  const step = INTERACTIVE_TOUR_STEPS[stepIndex];
+  const steps = role === 'admin' ? ADMIN_TOUR_STEPS : PLAYER_TOUR_STEPS;
+  const step = steps[stepIndex];
   if (!step) return null;
-  const isLast = stepIndex >= INTERACTIVE_TOUR_STEPS.length - 1;
+  const isLast = stepIndex >= steps.length - 1;
 
   return (
-    <div className="fixed bottom-[82px] left-3 right-3 z-[90] flex justify-center pointer-events-none">
-      <div className="pointer-events-auto w-full max-w-md rounded-2xl bg-[#0b1730]/96 dark:bg-slate-900/96 text-white border border-blue-400/40 shadow-2xl p-4 backdrop-blur-md space-y-2.5 animate-in slide-in-from-bottom-4 duration-200">
+    <div className="fixed bottom-[84px] left-3 right-3 z-[90] flex justify-center pointer-events-none">
+      <div className="pointer-events-auto w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 text-slate-900 dark:text-white border-2 border-blue-600 dark:border-sky-400 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.45)] p-4 space-y-2.5 animate-in slide-in-from-bottom-4 duration-200">
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-blue-500/25 text-sky-300 border border-blue-400/35">
-            <Compass className="w-3 h-3" />
-            โหมดไกด์ · {step.badge}
+          <span
+            className={`inline-flex items-center gap-1.5 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full ${
+              role === 'admin'
+                ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-500/25 dark:text-indigo-200'
+                : 'bg-blue-100 text-blue-800 dark:bg-blue-500/25 dark:text-sky-200'
+            }`}
+          >
+            <Compass className="w-3.5 h-3.5" />
+            {step.badge}
           </span>
           <button
             type="button"
             onClick={onClose}
             aria-label="ปิดโหมดไกด์"
-            className="text-[11px] font-bold text-slate-300 hover:text-white flex items-center gap-1"
+            className="text-xs font-bold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white flex items-center gap-1 px-2 py-0.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
           >
             <span>ปิด</span>
             <X className="w-3.5 h-3.5" />
@@ -713,8 +1016,10 @@ export function InteractiveGuideBar({
         </div>
 
         <div>
-          <div className="text-sm font-extrabold text-white">{step.title}</div>
-          <p className="text-xs text-blue-100/85 mt-1 leading-relaxed">{step.body}</p>
+          <div className="text-sm font-extrabold text-slate-900 dark:text-white">{step.title}</div>
+          <p className="text-xs text-slate-700 dark:text-slate-200 mt-1 leading-relaxed">
+            {step.body}
+          </p>
         </div>
 
         <div className="flex items-center justify-between gap-2 pt-1">
@@ -722,17 +1027,19 @@ export function InteractiveGuideBar({
             type="button"
             disabled={stepIndex === 0}
             onClick={onPrev}
-            className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 text-xs font-bold flex items-center gap-1 transition"
+            className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center gap-1 transition"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>ก่อนหน้า</span>
           </button>
-          <div className="flex gap-1">
-            {INTERACTIVE_TOUR_STEPS.map((_, idx) => (
+          <div className="flex gap-1.5">
+            {steps.map((_, idx) => (
               <span
                 key={idx}
                 className={`h-1.5 rounded-full transition-all ${
-                  idx === stepIndex ? 'w-5 bg-sky-400' : 'w-1.5 bg-white/25'
+                  idx === stepIndex
+                    ? 'w-5 bg-blue-600 dark:bg-sky-400'
+                    : 'w-1.5 bg-slate-300 dark:bg-slate-700'
                 }`}
               />
             ))}
@@ -740,7 +1047,7 @@ export function InteractiveGuideBar({
           <button
             type="button"
             onClick={isLast ? onClose : onNext}
-            className="px-3.5 py-1.5 rounded-xl bg-blue-500 hover:bg-blue-400 text-white text-xs font-extrabold flex items-center gap-1 transition"
+            className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold flex items-center gap-1 transition"
           >
             <span>{isLast ? 'เสร็จสิ้น' : 'ถัดไป'}</span>
             {isLast ? <CheckCircle2 className="w-3.5 h-3.5" /> : <ArrowRight className="w-3.5 h-3.5" />}

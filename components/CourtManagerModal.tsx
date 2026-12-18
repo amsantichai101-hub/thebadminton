@@ -326,7 +326,7 @@ export default function CourtManagerModal({
                   return (
                     <div
                       key={sc.id}
-                      className="p-3 rounded-2xl bg-amber-50/80 dark:bg-amber-500/12 border border-amber-200/90 dark:border-amber-400/30 flex items-center justify-between gap-2"
+                      className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-400/30 flex items-center justify-between gap-2"
                     >
                       <div className="min-w-0">
                         <div className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">

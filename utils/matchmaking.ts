@@ -644,7 +644,8 @@ function scoreCandidateSplit<T extends Player>(
   tables: WindowTables,
   index: HistoryIndex,
   fourRepeat: boolean,
-  relaxedPass: boolean
+  relaxedPass: boolean,
+  ignoreQueueCost = false
 ): { score: number; diff: number; spread: number; blocked: boolean } {
   const {
     skills,
@@ -734,20 +735,22 @@ function scoreCandidateSplit<T extends Player>(
     (playCounts[k] - minPlayCount) +
     (playCounts[l] - minPlayCount);
 
-  // Reward picking players who waited longer today (and strongly protect index 0 from starving!)
+  // Reward picking players who waited longer since approval today (strong FIFO: first approved plays first!)
   const avgWaitBonus =
-    (waitMinsToday[i] + waitMinsToday[j] + waitMinsToday[k] + waitMinsToday[l]) * 6;
-  const frontAnchorCost = i === 0 ? 0 : 900 + i * 500 + waitMinsToday[0] * 45;
-  const queueCost = frontAnchorCost + j * 95 + k * 25 + l * 8 - avgWaitBonus;
+    (waitMinsToday[i] + waitMinsToday[j] + waitMinsToday[k] + waitMinsToday[l]) * 28;
+  const frontAnchorCost = i === 0 ? 0 : 4800 + i * 1800 + waitMinsToday[0] * 120;
+  const queueCost = ignoreQueueCost
+    ? 0
+    : frontAnchorCost + j * 320 + k * 180 + l * 110 - avgWaitBonus;
 
   let score: number;
   switch (mode) {
     case 'fair-play': {
-      // Strictly prioritize players with the fewest games played today & longest wait,
+      // Strictly prioritize players with the fewest games played today & earliest approval wait,
       // while keeping teams balanced and avoiding duplicates.
       score =
         excessGames * 6000 +
-        queueCost * 1.4 +
+        queueCost * 1.8 +
         diff * 4500 +
         (d1 > 2.5 ? 1800 : 0) +
         (d2 > 2.5 ? 1800 : 0) +
@@ -755,64 +758,64 @@ function scoreCandidateSplit<T extends Player>(
       break;
     }
     case 'balanced': {
-      // Maximize team total balance (diff === 0 strongly favored), avoiding duplicates.
+      // Maximize team total balance (diff === 0 strongly favored), respecting FIFO & avoiding duplicates.
       score =
-        diff * 14000 +
+        diff * 12000 +
         (d1 > 2.5 ? 1200 : 0) +
         (d2 > 2.5 ? 1200 : 0) +
-        excessGames * 450 +
+        excessGames * 550 +
         historyPenalty +
-        queueCost;
+        queueCost * 1.15;
       break;
     }
     case 'similar-skill': {
-      // Keep all 4 players in the same skill tier (spread <= 1), while protecting #1 from starving.
+      // Keep all 4 players in the same skill tier (spread <= 1), while respecting FIFO approval order.
       const spreadPenalty = spread <= 1 ? spread * 3500 : 12000 + (spread - 1) * 14000;
       score =
         spreadPenalty +
         diff * 2500 +
-        excessGames * 400 +
+        excessGames * 500 +
         historyPenalty +
-        queueCost * 0.85;
+        queueCost * 1.1;
       break;
     }
     case 'skill-gap': {
-      // Pair strong+weak vs strong+weak (balanced totals + high intra-team mentoring gap).
+      // Pair strong+weak vs strong+weak (balanced totals + high intra-team mentoring gap) with FIFO priority.
       const mixBonus = Math.min(d1, 3) * 1600 + Math.min(d2, 3) * 1600;
       const flatTeamPenalty = (d1 < 0.5 ? 2800 : 0) + (d2 < 0.5 ? 2800 : 0);
       score =
         diff * 11000 +
         flatTeamPenalty -
         mixBonus +
-        excessGames * 400 +
+        excessGames * 500 +
         historyPenalty +
-        queueCost;
+        queueCost * 1.15;
       break;
     }
     case 'remix': {
-      // Maximize partner & opponent diversity today while keeping matches fun & balanced.
+      // Maximize partner & opponent diversity today while keeping matches balanced & FIFO-fair.
       score =
         historyPenalty +
-        diff * 6500 +
+        diff * 6000 +
         (d1 > 2 ? 2500 : 0) +
         (d2 > 2 ? 2500 : 0) +
-        excessGames * 700 +
-        queueCost * 0.9;
+        excessGames * 800 +
+        queueCost * 1.15;
       break;
     }
     case 'smart':
     default: {
-      // Best all-round mode: balanced teams, comfortable partner gap (<= 2),
-      // zero duplicates/back-to-back peers, fair today play-count rotation & queue order.
+      // Best all-round mode: FIFO first-approved priority, balanced teams, comfortable partner gap (<= 2),
+      // zero duplicates/back-to-back peers, and fair today play-count rotation.
       const partnerGapPenalty =
-        (d1 > 2 ? 4500 + (d1 - 2) * 2000 : d1 * 220) +
-        (d2 > 2 ? 4500 + (d2 - 2) * 2000 : d2 * 220);
+        (d1 > 2 ? 4200 + (d1 - 2) * 1800 : d1 * 200) +
+        (d2 > 2 ? 4200 + (d2 - 2) * 1800 : d2 * 200);
       score =
-        diff * 10000 +
+        diff * 7500 +
         partnerGapPenalty +
-        excessGames * 750 +
+        excessGames * 900 +
         historyPenalty +
-        queueCost;
+        queueCost * 1.35;
       break;
     }
   }
@@ -1140,7 +1143,7 @@ function optimizeFinalTwoMatches<T extends Player>(
           }
         }
 
-        // Find best split for g2
+        // Find best split for g2 (Match 2 plays after g1, so score quality/history without penalizing higher queue indices)
         let bestS2 = 0;
         let bestScore2 = Number.POSITIVE_INFINITY;
         let bestDiff2 = 0;
@@ -1159,6 +1162,7 @@ function optimizeFinalTwoMatches<T extends Player>(
             tables,
             index,
             f2,
+            true,
             true
           );
           if (res.score < bestScore2) {

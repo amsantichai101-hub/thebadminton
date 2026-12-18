@@ -351,10 +351,12 @@ export default function ProfileTab(props: any) {
             </div>
             <div className="min-w-0">
               <h3 className="font-extrabold text-sm text-slate-900 dark:text-white leading-tight">
-                คู่มือ & ความสามารถแอปทั้งหมด
+                {admin ? 'คู่มือแอดมิน & Logic จับคู่ 8 โหมด' : 'คู่มือการใช้งานสำหรับผู้เล่น'}
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                ดูฟีเจอร์ครบทุกส่วน, Logic จับคู่ 8 โหมด และโหมดไกด์ทีละขั้น
+                {admin
+                  ? 'อธิบายทุกฟีเจอร์แอดมิน, ตัวอย่างคู่จริงครบ 8 โหมด และโหมดไกด์'
+                  : 'วิธี Check In, ดูคิว, แจ้งเตือน, สถิติส่วนตัว และโหมดไกด์ทีละขั้น'}
               </p>
             </div>
           </div>
@@ -362,7 +364,7 @@ export default function ProfileTab(props: any) {
             {startInteractiveTour && (
               <button
                 type="button"
-                onClick={startInteractiveTour}
+                onClick={() => startInteractiveTour()}
                 className="px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 text-blue-700 dark:text-sky-300 border border-blue-200/80 dark:border-blue-400/30 text-xs font-bold flex items-center gap-1.5 transition active:scale-95"
               >
                 <Compass className="w-3.5 h-3.5" />
@@ -473,9 +475,9 @@ export default function ProfileTab(props: any) {
 
               <div className="border-t border-slate-800/80 pt-4 flex justify-between items-center gap-3">
                 <div>
-                  <div className="text-xs font-bold text-white">Auto Approve (อนุมัติพนักงานเก่าอัตโนมัติ)</div>
+                  <div className="text-xs font-bold text-white">Auto Approve (อนุมัติเข้าคิวอัตโนมัติ)</div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
-                    พนักงานที่เคยลงทะเบียนแล้ว Check In เข้าคิวรอได้ทันทีไม่ต้องรอกดอนุมัติ
+                    ปิดเป็นค่าเริ่มต้น จะเริ่มอนุมัติอัตโนมัติเฉพาะรายการเช็คอินหลังจากแอดมินกดเปิดใช้งาน (รีเซ็ตเป็นปิดอัตโนมัติในวันใหม่)
                   </div>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer shrink-0">

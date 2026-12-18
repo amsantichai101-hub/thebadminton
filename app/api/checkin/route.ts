@@ -308,12 +308,16 @@ export async function POST(req: Request) {
       ? Math.round(Math.max(1, Math.min(5, skillNum)) * 10) / 10
       : 2.0;
 
+    const isAdminDirectAdd = isAdmin && Boolean(body?.adminDirectAdd);
+
     const { data: rpcRaw, error: rpcErr } = await s.rpc('rpc_checkin', {
       p_id: isGuest ? '' : id,
       p_name: name,
       p_skill: sanitizedSkill,
       p_is_guest: isGuest,
-      p_auto_approve: isAdmin ? Boolean(body?.autoApprove ?? true) : false,
+      // AutoApprove only activates when Admin explicitly enables system_config.AutoApprove
+      // (or when Admin directly adds a phone-less member via AdminAddMemberModal)
+      p_auto_approve: isAdminDirectAdd,
     });
 
     if (rpcErr) {
@@ -349,11 +353,10 @@ export async function POST(req: Request) {
 
     let effectiveQueueStatus: string | undefined = rpcRes.status;
 
-    // When an Admin explicitly checks in a player with autoApprove (e.g. Add Member / Guest),
+    // When an Admin explicitly adds a member via AdminAddMemberModal,
     // promote directly from pending_queue -> player_queue even for first-time players/guests.
     if (
-      isAdmin &&
-      body?.autoApprove !== false &&
+      isAdminDirectAdd &&
       effectiveQueueStatus === 'pending' &&
       rpcRes.id
     ) {

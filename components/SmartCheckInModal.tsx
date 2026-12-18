@@ -593,7 +593,7 @@ export default function SmartCheckInModal({
                   return (
                     <div
                       key={`active-${p.id}`}
-                      className="p-2.5 rounded-2xl bg-blue-50/90 dark:bg-blue-500/12 border border-blue-200 dark:border-blue-400/35 flex items-center justify-between gap-2.5"
+                      className="p-2.5 rounded-2xl bg-blue-50 dark:bg-blue-500/15 border border-blue-200 dark:border-blue-400/35 flex items-center justify-between gap-2.5"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div className={`w-9 h-9 rounded-xl flex items-center justify-center text-xs font-black shrink-0 ${sTheme.avatar}`}>
@@ -665,7 +665,7 @@ export default function SmartCheckInModal({
                       }}
                       className={`w-full text-left p-2.5 rounded-2xl border flex items-center justify-between gap-2.5 transition active:scale-[0.99] ${
                         isExact
-                          ? 'bg-blue-50/80 dark:bg-blue-500/12 border-blue-300 dark:border-blue-400/40 hover:bg-blue-100/70'
+                          ? 'bg-blue-50 dark:bg-blue-500/15 border-blue-300 dark:border-blue-400/40 hover:bg-blue-100/70'
                           : 'bg-white dark:bg-white/[0.04] border-slate-200 dark:border-white/[0.08] hover:border-blue-300'
                       }`}
                     >

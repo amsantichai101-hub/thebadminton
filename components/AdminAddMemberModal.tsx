@@ -224,6 +224,7 @@ export default function AdminAddMemberModal({
           skill: finalSkill,
           isGuest: false,
           autoApprove: true,
+          adminDirectAdd: true,
           overrideSkill,
         }),
       });
@@ -300,6 +301,7 @@ export default function AdminAddMemberModal({
           skill: newSkill,
           isGuest: !cleanedId,
           autoApprove: true,
+          adminDirectAdd: true,
           confirmNew: true,
           forceNew: true,
         }),
