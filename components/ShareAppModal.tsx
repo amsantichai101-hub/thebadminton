@@ -130,7 +130,7 @@ export default function ShareAppModal({ isOpen, onClose }: ShareAppModalProps) {
 
         ctx.fillStyle = '#64748b';
         ctx.font = '500 20px sans-serif';
-        ctx.fillText('แนะนำเปิดด้วย Chrome (Android) หรือ Safari (iPhone)', W / 2, 822);
+        ctx.fillText('รองรับทั้ง Chrome, Safari, Edge และทุกเบราว์เซอร์', W / 2, 822);
 
         const pngUrl = canvas.toDataURL('image/png');
         const a = document.createElement('a');
