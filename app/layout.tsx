@@ -1,7 +1,6 @@
 import './globals.css'
 import { Inter, Noto_Sans_Thai } from 'next/font/google'
 import type { Metadata, Viewport } from 'next'
-import InstallPWA from '@/components/InstallPWA'
 
 const inter = Inter({
   subsets: ['latin'],
@@ -36,7 +35,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="th" suppressHydrationWarning className={`${inter.variable} ${notoSansThai.variable}`}>
       <body className="font-sans antialiased">
         {children}
-        <InstallPWA />
       </body>
     </html>
   )

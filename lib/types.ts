@@ -109,6 +109,7 @@ export type AppState = {
   enforcePlayTime: boolean;
   autoSessionSchedule: boolean;
   allowPlayerFinish: boolean;
+  requirePwaInstall: boolean;
   checkoutReminderEnabled: boolean;
   checkoutReminderLastSentAt?: string | null;
   lastAutoEndAt?: string | null;

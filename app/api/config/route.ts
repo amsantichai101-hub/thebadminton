@@ -37,6 +37,7 @@ const ALLOWED_CONFIG_KEYS = new Set<string>([
   'EnforcePlayTime',
   'AutoSessionSchedule',
   'AllowPlayerFinish',
+  'RequirePwaInstall',
   'CheckoutReminderEnabled',
 ]);
 
@@ -48,6 +49,7 @@ const BOOLEAN_KEYS = new Set<string>([
   'EnforcePlayTime',
   'AutoSessionSchedule',
   'AllowPlayerFinish',
+  'RequirePwaInstall',
   'CheckoutReminderEnabled',
 ]);
 

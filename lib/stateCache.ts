@@ -352,6 +352,7 @@ export async function fetchFreshPublicState(options?: {
   const enforcePlayTime = getConfig('EnforcePlayTime') === 'true';
   const autoSessionSchedule = getConfig('AutoSessionSchedule') !== 'false';
   const allowPlayerFinish = getConfig('AllowPlayerFinish') === 'true';
+  const requirePwaInstall = getConfig('RequirePwaInstall') !== 'false';
   const checkoutReminderEnabled = getConfig('CheckoutReminderEnabled') === 'true';
   const checkoutReminderLastSentAt = getConfig('CheckoutReminderLastSentAt') || null;
   const lastAutoEndAt = getConfig('LastAutoEndAt') || null;
@@ -445,6 +446,7 @@ export async function fetchFreshPublicState(options?: {
     enforcePlayTime,
     autoSessionSchedule,
     allowPlayerFinish,
+    requirePwaInstall,
     checkoutReminderEnabled,
     checkoutReminderLastSentAt,
     lastAutoEndAt,

@@ -23,6 +23,7 @@ import {
   CalendarDays,
   BookOpen,
   Compass,
+  QrCode,
 } from 'lucide-react';
 import {
   getSkillTheme,
@@ -63,6 +64,7 @@ export default function ProfileTab(props: any) {
     toggleEnforcePlayTime,
     toggleAutoSessionSchedule,
     toggleAllowPlayerFinish,
+    toggleRequirePwaInstall,
     toggleCheckoutReminder,
     sendCheckoutReminderNow,
     executeAutoMatch,
@@ -82,6 +84,7 @@ export default function ProfileTab(props: any) {
     clearMyMood,
     isSavingMood,
     openGuide,
+    openShareModal,
     startInteractiveTour,
   } = props;
 
@@ -361,7 +364,17 @@ export default function ProfileTab(props: any) {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+            {openShareModal && (
+              <button
+                type="button"
+                onClick={openShareModal}
+                className="px-3 py-2 rounded-xl bg-white hover:bg-blue-50 dark:bg-white/10 dark:hover:bg-white/15 text-blue-700 dark:text-sky-300 border border-blue-200 dark:border-white/15 text-xs font-bold flex items-center gap-1.5 transition active:scale-95"
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                <span>แชร์ / QR</span>
+              </button>
+            )}
             {startInteractiveTour && (
               <button
                 type="button"
@@ -546,6 +559,26 @@ export default function ProfileTab(props: any) {
                       onChange={(e) => toggleAllowPlayerFinish(e.target.checked)}
                     />
                     <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-rose-500" />
+                  </label>
+                </div>
+              )}
+
+              {toggleRequirePwaInstall && (
+                <div className="border-t border-slate-800/80 pt-4 flex justify-between items-center gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-white">บังคับติดตั้งแอปลงหน้าจอก่อนใช้งาน (PWA)</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      ตรวจจับ OS และเบราว์เซอร์อัตโนมัติ ให้สมาชิกติดตั้งแอปลงหน้าจอหลักก่อนเข้าใช้งาน (แจ้งเตือนไม่บังคับ)
+                    </div>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      className="sr-only peer"
+                      checked={state?.requirePwaInstall !== false}
+                      onChange={(e) => toggleRequirePwaInstall(e.target.checked)}
+                    />
+                    <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-500" />
                   </label>
                 </div>
               )}

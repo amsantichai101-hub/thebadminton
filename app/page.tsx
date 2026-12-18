@@ -33,6 +33,7 @@ import {
   ShieldCheck,
   Lock,
   BookOpen,
+  QrCode,
 } from 'lucide-react'
 
 import HomeTab from '@/components/tabs/HomeTab'
@@ -46,6 +47,8 @@ import SmartCheckInModal from '@/components/SmartCheckInModal'
 import SmartSignOutModal from '@/components/SmartSignOutModal'
 import AdminAddMemberModal from '@/components/AdminAddMemberModal'
 import CourtManagerModal from '@/components/CourtManagerModal'
+import InstallPWA from '@/components/InstallPWA'
+import ShareAppModal from '@/components/ShareAppModal'
 import AppGuideModal, {
   ADMIN_TOUR_STEPS,
   PLAYER_TOUR_STEPS,
@@ -74,6 +77,7 @@ const EMPTY_STATE: AppState = {
   enforcePlayTime: false,
   autoSessionSchedule: true,
   allowPlayerFinish: false,
+  requirePwaInstall: true,
   checkoutReminderEnabled: false,
   checkoutReminderLastSentAt: null,
   lastAutoEndAt: null,
@@ -261,6 +265,7 @@ export default function Home() {
   const [isCourtManagerOpen, setIsCourtManagerOpen] = useState(false)
   const [isAddMemberModalOpen, setIsAddMemberModalOpen] = useState(false)
   const [isGuideModalOpen, setIsGuideModalOpen] = useState(false)
+  const [isShareModalOpen, setIsShareModalOpen] = useState(false)
   const [tourRole, setTourRole] = useState<'player' | 'admin'>('player')
   const [tourStepIndex, setTourStepIndex] = useState<number | null>(null)
 
@@ -594,8 +599,21 @@ export default function Home() {
     if (!('Notification' in window) || Notification.permission !== 'granted') return
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) return
     try {
-      const reg = await navigator.serviceWorker.getRegistration('/')
-      const sub = await reg?.pushManager?.getSubscription()
+      let reg = await navigator.serviceWorker.getRegistration('/')
+      if (!reg) {
+        await navigator.serviceWorker.register('/sw.js', { scope: '/' })
+        reg = await navigator.serviceWorker.ready
+      }
+      let sub = await reg?.pushManager?.getSubscription()
+      if (!sub && reg?.pushManager) {
+        const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
+        if (vapidPublicKey) {
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+          })
+        }
+      }
       if (!sub) return
       await fetch('/api/webpush', {
         method: 'POST',
@@ -604,6 +622,32 @@ export default function Home() {
       })
     } catch {}
   }, [])
+
+  const allowNotificationOptional = useCallback(async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return
+    try {
+      let perm = Notification.permission
+      if (perm === 'default') {
+        perm = await Notification.requestPermission()
+      }
+      setNotifyPerm(perm)
+      if (perm !== 'granted') {
+        Toast.fire({ title: 'ยังไม่ได้รับอนุญาตแจ้งเตือน (เปิดภายหลังได้ในแท็บแจ้งเตือน)' })
+        return
+      }
+      if (myProfile?.id) {
+        await syncExistingPushSubscription(myProfile.id)
+        Toast.fire({ title: 'เปิดรับการแจ้งเตือนเรียบร้อยแล้ว!' })
+      } else {
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => null)
+        }
+        Toast.fire({ title: 'อนุญาตแจ้งเตือนแล้ว! จะเชื่อมต่อให้อัตโนมัติหลัง Check In' })
+      }
+    } catch {
+      Toast.fire({ title: 'ไม่สามารถขอสิทธิ์แจ้งเตือนในเบราว์เซอร์นี้ได้' })
+    }
+  }, [myProfile?.id, syncExistingPushSubscription])
 
   const handleTabClick = useCallback(
     (tab: 'home' | 'queue' | 'notifications' | 'profile') => {
@@ -1112,6 +1156,17 @@ export default function Home() {
       checked
         ? 'เปิดให้ผู้เล่นในสนามเป็นตัวแทนกดจบแมตช์เองได้แล้ว (มีคอนเฟิร์ม + นับถอยหลัง 10 วิ)'
         : 'ปิดโหมดผู้เล่นกดจบแมตช์เองแล้ว'
+    )
+  }
+
+  const toggleRequirePwaInstall = async (checked: boolean) => {
+    if (!admin) return
+    await saveConfigKey(
+      'RequirePwaInstall',
+      String(checked),
+      checked
+        ? 'เปิดบังคับติดตั้งแอปลงหน้าจอก่อนใช้งานแล้ว'
+        : 'ปิดการบังคับติดตั้งแอปลงหน้าจอแล้ว'
     )
   }
 
@@ -2666,6 +2721,7 @@ export default function Home() {
     toggleEnforcePlayTime,
     toggleAutoSessionSchedule,
     toggleAllowPlayerFinish,
+    toggleRequirePwaInstall,
     toggleCheckoutReminder,
     sendCheckoutReminderNow,
     toggleGlobalPreviewState,
@@ -2703,6 +2759,7 @@ export default function Home() {
     openSignOut,
     openAddMember,
     openGuide: () => setIsGuideModalOpen(true),
+    openShareModal: () => setIsShareModalOpen(true),
     startInteractiveTour,
     auth,
     logout,
@@ -2855,6 +2912,16 @@ export default function Home() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              onClick={() => setIsShareModalOpen(true)}
+              aria-label="แชร์ลิงก์หรือ QR Code แอป"
+              title="แชร์ลิงก์ / QR Code"
+              className="h-9 px-2.5 sm:px-3 rounded-xl bg-white hover:bg-blue-50 dark:bg-white/[0.07] dark:hover:bg-white/[0.12] border border-blue-200/80 dark:border-white/[0.1] text-blue-800 dark:text-sky-200 text-xs font-bold transition active:scale-95 flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+            >
+              <QrCode className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+              <span className="hidden md:inline">แชร์ / QR</span>
+            </button>
+
             <button
               onClick={() => setIsGuideModalOpen(true)}
               aria-label="เปิดคู่มือและความสามารถแอป"
@@ -3143,6 +3210,19 @@ export default function Home() {
         state={state}
         admin={admin}
         onTriggerAction={handleGuideAction}
+      />
+
+      <ShareAppModal
+        isOpen={isShareModalOpen}
+        onClose={() => setIsShareModalOpen(false)}
+      />
+
+      <InstallPWA
+        requireInstall={state ? state.requirePwaInstall !== false : true}
+        admin={admin}
+        enableNotify={enableNotify}
+        onAllowNotification={allowNotificationOptional}
+        onOpenShare={() => setIsShareModalOpen(true)}
       />
 
       {tourStepIndex !== null && !fullscreen && (
