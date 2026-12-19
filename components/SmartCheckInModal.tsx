@@ -516,7 +516,7 @@ export default function SmartCheckInModal({
                   setSelectedExisting(null);
                   setForceNewMode(false);
                 }}
-                placeholder="เช่น ต้น, บาส, หรือ 19318"
+                placeholder="เช่น Jab, Song, หรือ 19318"
                 autoComplete="off"
                 className="w-full pl-10 pr-10 py-3 rounded-2xl border border-blue-200 dark:border-blue-400/30 bg-blue-50/40 dark:bg-slate-900/80 text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-blue-500 transition"
               />

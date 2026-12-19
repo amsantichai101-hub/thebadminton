@@ -220,12 +220,12 @@ type SamplePlayer = {
 };
 
 const SAMPLE_POOL: SamplePlayer[] = [
-  { rank: 1, name: 'ต้น', lv: 4, games: 0, waitMin: 18 },
-  { rank: 2, name: 'บาส', lv: 2, games: 0, waitMin: 15 },
-  { rank: 3, name: 'มิว', lv: 3, games: 1, waitMin: 12 },
-  { rank: 4, name: 'กอล์ฟ', lv: 3, games: 1, waitMin: 10 },
-  { rank: 5, name: 'พีท', lv: 5, games: 2, waitMin: 8 },
-  { rank: 6, name: 'นุ่น', lv: 1, games: 0, waitMin: 5 },
+  { rank: 1, name: 'Jab', lv: 3, games: 0, waitMin: 18 },
+  { rank: 2, name: 'Song', lv: 5, games: 0, waitMin: 15 },
+  { rank: 3, name: 'Ohm', lv: 5, games: 1, waitMin: 12 },
+  { rank: 4, name: 'Ammy', lv: 2, games: 1, waitMin: 10 },
+  { rank: 5, name: 'MM', lv: 1, games: 2, waitMin: 8 },
+  { rank: 6, name: 'NonP', lv: 4, games: 0, waitMin: 5 },
 ];
 
 type ModeExampleCard = {
@@ -246,9 +246,9 @@ const ADMIN_MODE_EXAMPLES: ModeExampleCard[] = [
     tag: 'FIFO + สมดุล + กันซ้ำ',
     formula: 'ยึดคิว #1 มาก่อนได้เล่นก่อน + สมดุลทีม (Diff ต่ำ) + คู่หูในทีมห่าง ≤ 2 + จำนวนเกมน้อย + ห้ามคู่ซ้ำวันนี้',
     bestFor: 'ก๊วนทั่วไปที่มีผู้เล่นหลายระดับคละกัน',
-    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[1]], // ต้น(4) + บาส(2) = 6
-    teamB: [SAMPLE_POOL[2], SAMPLE_POOL[3]], // มิว(3) + กอล์ฟ(3) = 6
-    why: 'ดึงคิว #1 ต้น และ #2 บาส ที่รอนานสุดลงก่อนตามลำดับอนุมัติ แล้วจับกับ #3 มิว และ #4 กอล์ฟ ได้แต้มรวม 6 vs 6 (Diff = 0) คู่หูห่างไม่เกิน 2 และไม่ข้ามคิวใครเลย',
+    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[1]],
+    teamB: [SAMPLE_POOL[2], SAMPLE_POOL[3]],
+    why: 'ดึงคิว #1 Jab และ #2 Song ที่รอนานสุดลงก่อนตามลำดับอนุมัติ แล้วจับกับ #3 Ohm และ #4 Ammy ได้แต้มรวม 8 vs 7 (Diff = 1) คู่หูห่างไม่เกิน 2 และไม่ข้ามคิวใครเลย',
   },
   {
     mode: 'balanced',
@@ -256,9 +256,9 @@ const ADMIN_MODE_EXAMPLES: ModeExampleCard[] = [
     tag: 'เน้นแต้มทีมสูสีที่สุด',
     formula: 'น้ำหนักคะแนนต่างระหว่างทีม (Diff) สูงสุด รองลงมาคือกันคู่ซ้ำและรักษาลำดับคิว #1',
     bestFor: 'อยากให้ทุกเกมแต้มเบียดกันมันส์ที่สุด',
-    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[2]], // ต้น(4) + มิว(3) = 7
-    teamB: [SAMPLE_POOL[4], SAMPLE_POOL[1]], // พีท(5) + บาส(2) = 7
-    why: 'ถ้าในคิวมีระดับห่างกัน ระบบจะยอมดึง #5 พีท(Lv5) มาประกบคู่กับ #2 บาส(Lv2) สู้กับ #1 ต้น(Lv4) + #3 มิว(Lv3) เพื่อให้คะแนนทีมเท่ากันเป๊ะ 7 vs 7 (Diff = 0)',
+    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[2]],
+    teamB: [SAMPLE_POOL[4], SAMPLE_POOL[1]],
+    why: 'ถ้าในคิวมีระดับห่างกัน ระบบจะยอมดึง #5 MM(Lv1) มาประกบคู่กับ #2 Song(Lv5) สู้กับ #1 Jab(Lv3) + #3 Ohm(Lv5) เพื่อให้คะแนนทีมเท่ากันเป๊ะ 8 vs 6 (Diff = 2)',
   },
   {
     mode: 'fair-play',
@@ -266,9 +266,9 @@ const ADMIN_MODE_EXAMPLES: ModeExampleCard[] = [
     tag: 'เกลี่ยจำนวนเกม + มาก่อนได้เล่นก่อน',
     formula: 'น้ำหนัก "จำนวนเกมวันนี้น้อยกว่า" และ "เวลารอหลังอนุมัติ" สูงสุด แล้วค่อยจัดแบ่งทีมให้สมดุล',
     bestFor: 'วันที่คนเยอะ สนามจำกัด อยากให้ทุกคนได้ตีจำนวนเกมเท่ากัน',
-    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[5]], // ต้น(4, 0เกม) + นุ่น(1, 0เกม) = 5
-    teamB: [SAMPLE_POOL[1], SAMPLE_POOL[2]], // บาส(2, 0เกม) + มิว(3, 1เกม) = 5
-    why: 'ดันคนที่มี 0 เกมวันนี้ทั้งหมด (#1 ต้น, #2 บาส, #6 นุ่น) ลงสนามก่อนคนที่มี 2 เกม (#5 พีท) และยังแบ่งทีมได้ 5 vs 5 (Diff = 0) อย่างลงตัว',
+    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[5]],
+    teamB: [SAMPLE_POOL[1], SAMPLE_POOL[2]],
+    why: 'ดันคนที่มี 0 เกมวันนี้ทั้งหมด (#1 Jab, #2 Song, #6 NonP) ลงสนามก่อนคนที่มี 2 เกม (#5 MM) และยังแบ่งทีมได้ 7 vs 10 (Diff = 3) อย่างลงตัว',
   },
   {
     mode: 'similar-skill',
@@ -276,9 +276,9 @@ const ADMIN_MODE_EXAMPLES: ModeExampleCard[] = [
     tag: 'ฝีมือระดับเดียวกันทั้ง 4 คน',
     formula: 'บีบช่วงฝีมือทั้ง 4 คนให้ห่างกันไม่เกิน 1 เลเวล (Spread ≤ 1) พร้อมดูแลคิว #1',
     bestFor: 'อยากแยกวงมือตึงชนมือตึง มือใหม่ตีกับมือใหม่',
-    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[2]], // ต้น(4) + มิว(3) = 7
-    teamB: [SAMPLE_POOL[4], SAMPLE_POOL[3]], // พีท(5) + กอล์ฟ(3) = 8 (or Lv3-5 cluster)
-    why: 'จับกลุ่มฝีมือใกล้กัน (#1 ต้น Lv4, #3 มิว Lv3, #4 กอล์ฟ Lv3, #5 พีท Lv5) มาตีด้วยกันเพื่อจังหวะเกมเร็วใกล้เคียงกัน โดยไม่เอามือใหม่ Lv1-2 มาปะทะมือตึง',
+    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[2]],
+    teamB: [SAMPLE_POOL[4], SAMPLE_POOL[3]],
+    why: 'จับกลุ่มฝีมือใกล้กัน (#1 Jab Lv3, #3 Ohm Lv5, #4 Ammy Lv2, #5 MM Lv1) มาตีด้วยกันเพื่อจังหวะเกมเร็วใกล้เคียงกัน โดยไม่เอามือใหม่ Lv1-2 มาปะทะมือตึง',
   },
   {
     mode: 'skill-gap',
@@ -286,9 +286,9 @@ const ADMIN_MODE_EXAMPLES: ModeExampleCard[] = [
     tag: 'พี่เลี้ยง (เก่ง+ใหม่) ชน (เก่ง+ใหม่)',
     formula: 'ให้โบนัสคู่หูในทีมที่ระดับต่างกัน (มือแข็งช่วยแบกมือใหม่) โดยยังคุมคะแนนรวม 2 ฝั่งให้สูสี',
     bestFor: 'ก๊วนบริษัทหรือก๊วนซ้อมที่อยากให้รุ่นพี่พารุ่นน้องตี',
-    teamA: [SAMPLE_POOL[4], SAMPLE_POOL[5]], // พีท(5) + นุ่น(1) = 6
-    teamB: [SAMPLE_POOL[0], SAMPLE_POOL[1]], // ต้น(4) + บาส(2) = 6
-    why: 'ตั้งใจจับ #5 พีท(Lv5)+#6 นุ่น(Lv1) สู้กับ #1 ต้น(Lv4)+#2 บาส(Lv2) ทำให้ทั้งสองฝั่งมีพี่เลี้ยงคุมเกมเหมือนกันและแต้มรวมเท่ากัน 6 vs 6',
+    teamA: [SAMPLE_POOL[4], SAMPLE_POOL[5]],
+    teamB: [SAMPLE_POOL[0], SAMPLE_POOL[1]],
+    why: 'ตั้งใจจับ #5 MM(Lv1)+#6 NonP(Lv4) สู้กับ #1 Jab(Lv3)+#2 Song(Lv5) ทำให้ทั้งสองฝั่งมีพี่เลี้ยงคุมเกมเหมือนกันและแต้มรวมเท่ากัน 5 vs 8',
   },
   {
     mode: 'remix',
@@ -296,9 +296,9 @@ const ADMIN_MODE_EXAMPLES: ModeExampleCard[] = [
     tag: 'สลับหน้าใหม่ทั้งวัน (คูณโทษซ้ำ 3 เท่า)',
     formula: 'เพิ่มโทษการเจอคู่หูเดิม/คู่แข่งเดิม/คนจากเกมล่าสุดเป็น 3 เท่า เพื่อให้วนเจอเพื่อนใหม่ให้ครบทุกคน',
     bestFor: 'ก๊วนสังคมที่เน้นตีวนทำความรู้จักเพื่อนใหม่ทั้งคืน',
-    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[3]], // ต้น(4) + กอล์ฟ(3) = 7
-    teamB: [SAMPLE_POOL[1], SAMPLE_POOL[4]], // บาส(2) + พีท(5) = 7
-    why: 'หากต้นเพิ่งคู่กับบาสหรือเจอมิวในเกมก่อนหน้า โหมด Remix จะเปลี่ยนจับต้นคู่กอล์ฟ และให้บาสคู่พีทแทน เพื่อให้ได้หน้าใหม่ครบทุกคู่',
+    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[3]],
+    teamB: [SAMPLE_POOL[1], SAMPLE_POOL[4]],
+    why: 'หาก Jab เพิ่งคู่กับ Song หรือเจอ Ohm ในเกมก่อนหน้า โหมด Remix จะเปลี่ยนจับ Jab คู่ Ammy และให้ Song คู่ MM แทน เพื่อให้ได้หน้าใหม่ครบทุกคู่',
   },
   {
     mode: 'random',
@@ -308,7 +308,7 @@ const ADMIN_MODE_EXAMPLES: ModeExampleCard[] = [
     bestFor: 'ตีสนุกขำๆ เปลี่ยนบรรยากาศ ไม่ยึดติดระดับฝีมือ',
     teamA: [SAMPLE_POOL[0], SAMPLE_POOL[5]],
     teamB: [SAMPLE_POOL[2], SAMPLE_POOL[4]],
-    why: 'ยึด #1 ต้นไว้ไม่ให้รอนาน แล้วสุ่มเลือกอีก 3 คนและแบ่งข้างแบบอิสระ โดยยังป้องกันไม่ให้เกิดคู่หูซ้ำหรือ 4 คนเดิมซ้ำในวันนั้น',
+    why: 'ยึด #1 Jab ไว้ไม่ให้รอนาน แล้วสุ่มเลือกอีก 3 คนและแบ่งข้างแบบอิสระ โดยยังป้องกันไม่ให้เกิดคู่หูซ้ำหรือ 4 คนเดิมซ้ำในวันนั้น',
   },
   {
     mode: 'manual',
