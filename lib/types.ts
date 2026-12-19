@@ -223,3 +223,38 @@ export type DuplicateGroup = {
   reason: 'exact_name' | 'similar_name';
   members: ManagedMember[];
 };
+
+export type AutoSlotOverride = {
+  ids: [string, string, string, string];
+  excludeKeys?: string[];
+  updatedAt?: string;
+};
+
+export type AutoSlotOverridesMap = Record<string, AutoSlotOverride>;
+
+export function parseAutoSlotOverrides(raw?: string | null): AutoSlotOverridesMap {
+  if (!raw || typeof raw !== 'string') return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: AutoSlotOverridesMap = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!/^\d+$/.test(k) || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+      const rec = v as Record<string, unknown>;
+      if (!Array.isArray(rec.ids) || rec.ids.length !== 4) continue;
+      const ids = rec.ids.map((x) => String(x || '').trim());
+      if (ids.some((id) => !id) || new Set(ids).size !== 4) continue;
+      const excludeKeys = Array.isArray(rec.excludeKeys)
+        ? rec.excludeKeys.map((x) => String(x || '').trim()).filter(Boolean).slice(-10)
+        : undefined;
+      out[k] = {
+        ids: [ids[0], ids[1], ids[2], ids[3]],
+        ...(excludeKeys && excludeKeys.length > 0 ? { excludeKeys } : {}),
+        ...(typeof rec.updatedAt === 'string' ? { updatedAt: rec.updatedAt } : {}),
+      };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}

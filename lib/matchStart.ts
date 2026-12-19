@@ -2,6 +2,47 @@ import crypto from 'crypto';
 import { clearCourtManualStarted } from '@/lib/sessionScheduler';
 import { requireSupabaseAdmin } from '@/lib/supabaseClient';
 import { getSessionWindowBounds } from '@/lib/time';
+import { parseAutoSlotOverrides, type AutoSlotOverridesMap } from '@/lib/types';
+
+async function pruneAutoSlotOverridesOnStart(
+  s: ReturnType<typeof requireSupabaseAdmin>,
+  startedIds: string[]
+): Promise<void> {
+  try {
+    const { data: row } = await s
+      .from('system_config')
+      .select('value')
+      .eq('key', 'AutoSlotOverrides')
+      .maybeSingle();
+    const current = parseAutoSlotOverrides(row?.value);
+    const keys = Object.keys(current);
+    if (keys.length === 0) return;
+
+    const startedSet = new Set(startedIds.map(String));
+    const slot0Consumed = Boolean(
+      current['0'] && current['0'].ids.some((id) => startedSet.has(String(id)))
+    );
+
+    const next: AutoSlotOverridesMap = {};
+    for (const k of keys) {
+      const slotNum = Number(k);
+      const ov = current[k];
+      if (!Number.isInteger(slotNum) || slotNum < 0) continue;
+      if (ov.ids.some((id) => startedSet.has(String(id)))) continue;
+      const newSlot = slot0Consumed && slotNum > 0 ? slotNum - 1 : slotNum;
+      next[String(newSlot)] = ov;
+    }
+
+    await s
+      .from('system_config')
+      .upsert(
+        { key: 'AutoSlotOverrides', value: JSON.stringify(next) },
+        { onConflict: 'key' }
+      );
+  } catch (err) {
+    console.error('[startMatchSafely] pruneAutoSlotOverrides warning:', err);
+  }
+}
 
 export type StartMatchPlayer = {
   id: string;
@@ -230,6 +271,7 @@ export async function startMatchSafely(params: {
             .eq('court', assignedCourt);
         }
         await clearCourtManualStarted(assignedCourt).catch(() => null);
+        await pruneAutoSlotOverridesOnStart(s, orderedUniqueIds);
         return {
           ok: true,
           court: assignedCourt,
@@ -370,6 +412,7 @@ export async function startMatchSafely(params: {
     .map((r) => ({ id: String(r.id), name: String(r.name) }));
 
   await clearCourtManualStarted(targetCourt).catch(() => null);
+  await pruneAutoSlotOverridesOnStart(s, orderedUniqueIds);
 
   return {
     ok: true,

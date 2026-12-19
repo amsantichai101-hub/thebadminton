@@ -235,12 +235,12 @@ export default function CourtManagerModal({
                         disabled={Boolean(busyAction)}
                         onClick={() => onRemoveCourt(c)}
                         aria-label={`ลบสนาม ${c}`}
-                        title={isPlaying ? 'กำลังมีผู้เล่นใช้งาน กรุณาจบแมตช์ก่อนลบ' : `ลบ ${c}`}
-                        className={`p-2 rounded-lg transition active:scale-95 ${
+                        title={
                           isPlaying
-                            ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed'
-                            : 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/60'
-                        }`}
+                            ? `ลบ ${c} (ส่งผู้เล่นที่กำลังเล่นกลับคิวแรก)`
+                            : `ลบ ${c}`
+                        }
+                        className="p-2 rounded-lg transition active:scale-95 bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/60"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>

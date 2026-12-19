@@ -325,6 +325,11 @@ export async function POST(req: Request) {
       }
     }
 
+    // Clear stale unlocked reshuffle slot overrides when Admin modifies locked manual queues
+    await s
+      .from('system_config')
+      .upsert({ key: 'AutoSlotOverrides', value: '{}' }, { onConflict: 'key' });
+
     invalidateStateCache();
 
     if (isBatch) {
@@ -375,6 +380,10 @@ export async function DELETE(req: Request) {
         { status: 500 }
       );
     }
+
+    await s
+      .from('system_config')
+      .upsert({ key: 'AutoSlotOverrides', value: '{}' }, { onConflict: 'key' });
 
     invalidateStateCache();
     return NextResponse.json({ status: 'success', ok: true });

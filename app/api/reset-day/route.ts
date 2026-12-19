@@ -99,6 +99,7 @@ export async function POST(req: Request) {
         .upsert(
           [
             { key: 'PlayerMoods', value: '{}' },
+            { key: 'AutoSlotOverrides', value: '{}' },
             { key: 'ManualStartedCourts', value: '{}' },
             { key: 'ScheduledCourts', value: '[]' },
             { key: 'AutoApprove', value: 'false' },

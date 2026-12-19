@@ -16,6 +16,7 @@ import {
   Sparkles,
   SmilePlus,
   UserPlus,
+  Play,
 } from 'lucide-react';
 import React, { useState, useEffect } from 'react';
 import Swal from 'sweetalert2';
@@ -84,6 +85,7 @@ export default function HomeTab(props: any) {
     openMemberManager,
     openBroadcastModal,
     openCourtManager,
+    executeAutoMatch,
     myProfile,
     getMySkillLevel,
     getSkillName,
@@ -275,6 +277,7 @@ export default function HomeTab(props: any) {
 
   const totalCourts = (state?.courtNames || []).length;
   const activeCourtsCount = (state?.playing || []).length;
+  const freeCourtsCount = Math.max(0, totalCourts - activeCourtsCount);
   const activeWaitingCount = (state?.waiting || []).filter(
     (p: any) => !p.isPaused && !p.is_paused && !String(p.name || '').includes('(พัก)')
   ).length;
@@ -1228,8 +1231,33 @@ export default function HomeTab(props: any) {
                 </div>
               )}
 
-              {(openAddMember || openCourtManager || openMemberManager) && (
+              {(executeAutoMatch || openAddMember || openCourtManager || openMemberManager) && (
                 <div className="grid grid-cols-2 gap-2 pt-1">
+                  {executeAutoMatch && (
+                    <button
+                      type="button"
+                      disabled={
+                        loadingId === 'quick-auto-match' ||
+                        freeCourtsCount === 0 ||
+                        (activeWaitingCount < 4 && (previewQueue?.length || 0) === 0)
+                      }
+                      onClick={() =>
+                        handleAction('quick-auto-match', async () => await executeAutoMatch())
+                      }
+                      className="col-span-2 py-3 px-3.5 rounded-xl bg-gradient-to-r from-blue-600 via-blue-600 to-sky-500 hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-[0_6px_16px_-4px_rgba(37,99,235,0.45)] flex items-center justify-center gap-2 transition active:scale-[0.99]"
+                    >
+                      {loadingId === 'quick-auto-match' ? (
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Play className="w-4 h-4 fill-current" />
+                      )}
+                      <span>
+                        {freeCourtsCount > 0
+                          ? `ปล่อยคิวลงสนามว่างทันที (ว่าง ${freeCourtsCount} คอร์ท)`
+                          : 'ปล่อยคิวลงสนามว่างทันที (สนามเต็มทุกคอร์ท)'}
+                      </span>
+                    </button>
+                  )}
                   {openAddMember && (
                     <button
                       type="button"

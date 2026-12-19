@@ -12,6 +12,7 @@ import {
 import { getBangkokDayRange, getSessionWindowBounds, isWithinPlayWindow } from '@/lib/time';
 import {
   normalizeMatchMode,
+  parseAutoSlotOverrides,
   parseMatchRules,
   type ManualPreviewRow,
   type MatchMode,
@@ -156,6 +157,7 @@ export async function runServerAutoMatch(options?: {
     ? normalizeMatchMode(options.mode)
     : normalizeMatchMode(rawMatchMode);
   const matchRules = parseMatchRules(configMap.get('MatchRules'), rawMatchMode);
+  let remainingAutoOverrides = parseAutoSlotOverrides(configMap.get('AutoSlotOverrides'));
 
   const todayLogs = (logsRes.data || []) as MatchLogMini[];
   const todayPlayCounts = buildTodayPlayCountMap(todayLogs);
@@ -200,7 +202,8 @@ export async function runServerAutoMatch(options?: {
       matchMode,
       workingHistory,
       now,
-      matchRules
+      matchRules,
+      remainingAutoOverrides
     );
 
     // Pick first preview whose 4 players are all non-paused (protects against paused player in pinned manual preview)
@@ -267,6 +270,17 @@ export async function runServerAutoMatch(options?: {
         !usedSet.has(String(r.p3_id)) &&
         !usedSet.has(String(r.p4_id))
     );
+    // Shift/prune remaining auto slot overrides after starting an unlocked auto match
+    if (!candidate.isManual && Object.keys(remainingAutoOverrides).length > 0) {
+      const shifted: typeof remainingAutoOverrides = {};
+      for (const [k, ov] of Object.entries(remainingAutoOverrides)) {
+        const slot = Number(k);
+        if (!Number.isInteger(slot) || slot <= 0) continue;
+        if (ov.ids.some((id) => usedSet.has(String(id)))) continue;
+        shifted[String(slot - 1)] = ov;
+      }
+      remainingAutoOverrides = shifted;
+    }
 
     workingHistory.unshift({
       t1: [orderedIds[0], orderedIds[1]],

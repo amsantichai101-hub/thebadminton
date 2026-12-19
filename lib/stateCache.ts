@@ -8,6 +8,7 @@ import {
 } from '@/lib/time';
 import {
   normalizeMatchMode,
+  parseAutoSlotOverrides,
   parseMatchRules,
   type AppState,
   type ManualPreviewRow,
@@ -352,6 +353,7 @@ export async function fetchFreshPublicState(options?: {
   const rawMatchMode = getConfig('MatchMode');
   const matchMode = normalizeMatchMode(rawMatchMode);
   const matchRules = parseMatchRules(getConfig('MatchRules'), rawMatchMode);
+  const autoSlotOverrides = parseAutoSlotOverrides(getConfig('AutoSlotOverrides'));
   const enforcePlayTime = getConfig('EnforcePlayTime') === 'true';
   const autoSessionSchedule = getConfig('AutoSessionSchedule') !== 'false';
   const allowPlayerFinish = getConfig('AllowPlayerFinish') === 'true';
@@ -419,7 +421,8 @@ export async function fetchFreshPublicState(options?: {
     matchMode,
     todayHistory,
     now,
-    matchRules
+    matchRules,
+    autoSlotOverrides
   );
   const manualPreviews = previewQueue.filter((m) => m.isManual);
 

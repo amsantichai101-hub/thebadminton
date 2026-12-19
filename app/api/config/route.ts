@@ -8,6 +8,7 @@ import {
 } from '@/lib/adminAuth';
 import { runServerAutoMatch } from '@/lib/autoMatch';
 import {
+  clearCourtManualStarted,
   parseManualStartedCourts,
   parseScheduledCourts,
   runSessionAutomationTick,
@@ -15,6 +16,7 @@ import {
 import { invalidateStateCache } from '@/lib/stateCache';
 import { requireSupabaseAdmin } from '@/lib/supabaseClient';
 import {
+  getBangkokDayRange,
   getSessionWindowBounds,
   isValidHHMM,
   resolveScheduledActivateIso,
@@ -297,6 +299,152 @@ export async function POST(req: Request) {
       });
     }
 
+    if (action === 'remove_court') {
+      const unauthorized = await requireAdmin(req);
+      if (unauthorized) return unauthorized;
+
+      const courtName = String(body?.courtName || '').trim();
+      if (!courtName) {
+        return NextResponse.json(
+          { ok: false, error: 'INVALID_COURT_NAME', message: 'กรุณาระบุชื่อสนามที่ต้องการลบ' },
+          { status: 400 }
+        );
+      }
+
+      const s = requireSupabaseAdmin();
+      const [cfgRes, activeCourtRes, earliestQueueRes] = await Promise.all([
+        s.from('system_config').select('value').eq('key', 'Courts').maybeSingle(),
+        s.from('active_courts').select('*').eq('court', courtName).maybeSingle(),
+        s
+          .from('player_queue')
+          .select('ts')
+          .order('ts', { ascending: true })
+          .limit(1),
+      ]);
+
+      if (cfgRes.error) throw cfgRes.error;
+      if (activeCourtRes.error) throw activeCourtRes.error;
+      if (earliestQueueRes.error) throw earliestQueueRes.error;
+
+      const existingCourts = String(cfgRes.data?.value || '')
+        .split(',')
+        .map((c) => c.trim())
+        .filter(Boolean);
+
+      const remainingCourts = existingCourts.filter(
+        (c) => c.toLowerCase() !== courtName.toLowerCase()
+      );
+      if (remainingCourts.length === 0) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: 'LAST_COURT',
+            message: 'ต้องเหลือสนามในระบบอย่างน้อย 1 สนาม ไม่สามารถลบสนามสุดท้ายได้',
+          },
+          { status: 400 }
+        );
+      }
+
+      const activeRow = activeCourtRes.data as Record<string, unknown> | null;
+      const returnedPlayers: Array<{ id: string; name: string }> = [];
+
+      if (activeRow) {
+        const rawSlots = [
+          { id: activeRow.p1_id, name: activeRow.p1_name, skill: activeRow.p1_skill },
+          { id: activeRow.p2_id, name: activeRow.p2_name, skill: activeRow.p2_skill },
+          { id: activeRow.p3_id, name: activeRow.p3_name, skill: activeRow.p3_skill },
+          { id: activeRow.p4_id, name: activeRow.p4_name, skill: activeRow.p4_skill },
+        ]
+          .map((sl) => ({
+            id: String(sl.id ?? '').trim(),
+            name: String(sl.name ?? '').replace(/\s*\(พัก\)\s*/g, '').trim(),
+            skill: Number(sl.skill ?? 2) || 2,
+          }))
+          .filter((sl) => Boolean(sl.id));
+
+        const slotIds = rawSlots.map((sl) => sl.id);
+        const typeById = new Map<string, 'Emp' | 'Guest'>();
+        if (slotIds.length > 0) {
+          const { data: regRows } = await s
+            .from('player_registry')
+            .select('id, type')
+            .in('id', slotIds);
+          for (const r of regRows || []) {
+            const rid = String(r.id ?? '').trim();
+            if (rid) typeById.set(rid, r.type === 'Guest' ? 'Guest' : 'Emp');
+          }
+        }
+
+        // Compute front-of-queue timestamps strictly earlier than the current #1 in player_queue,
+        // while staying safely inside today's Bangkok day window.
+        const nowMs = Date.now();
+        const todayStartMs = new Date(getBangkokDayRange().startIso).getTime();
+        const earliestRawTs = earliestQueueRes.data?.[0]?.ts
+          ? new Date(String(earliestQueueRes.data[0].ts)).getTime()
+          : NaN;
+
+        const baseMs =
+          Number.isFinite(earliestRawTs) && earliestRawTs > todayStartMs + 5000
+            ? earliestRawTs - 5000
+            : Math.max(todayStartMs + 5000, nowMs - 5000);
+
+        const queueUpserts = rawSlots.map((sl, idx) => {
+          const tsMs = Math.max(
+            todayStartMs + 1000 + idx * 100,
+            baseMs - (rawSlots.length - idx) * 1000
+          );
+          const resolvedType =
+            typeById.get(sl.id) ?? (sl.id.startsWith('9') && sl.id.length >= 8 ? 'Guest' : 'Emp');
+          returnedPlayers.push({ id: sl.id, name: sl.name || sl.id });
+          return {
+            id: sl.id,
+            name: sl.name || sl.id,
+            skill: sl.skill,
+            ts: new Date(tsMs).toISOString(),
+            type: resolvedType,
+            is_paused: false,
+          };
+        });
+
+        // Clear court slots first, then delete active court and return all 4 players to front of queue
+        const delSlots = await s.from('active_court_players').delete().eq('court', courtName);
+        if (delSlots.error) throw delSlots.error;
+
+        const delCourt = await s.from('active_courts').delete().eq('court', courtName);
+        if (delCourt.error) throw delCourt.error;
+
+        if (queueUpserts.length > 0) {
+          const { error: upsertErr } = await s
+            .from('player_queue')
+            .upsert(queueUpserts, { onConflict: 'id' });
+          if (upsertErr) throw upsertErr;
+        }
+
+        await clearCourtManualStarted(courtName).catch(() => null);
+        await s
+          .from('system_config')
+          .upsert({ key: 'AutoSlotOverrides', value: '{}' }, { onConflict: 'key' });
+      }
+
+      const { error: saveCourtsErr } = await s
+        .from('system_config')
+        .upsert({ key: 'Courts', value: remainingCourts.join(', ') }, { onConflict: 'key' });
+      if (saveCourtsErr) throw saveCourtsErr;
+
+      invalidateStateCache();
+
+      return NextResponse.json({
+        ok: true,
+        courtName,
+        returnedPlayersCount: returnedPlayers.length,
+        returnedPlayers,
+        message:
+          returnedPlayers.length > 0
+            ? `ลบ ${courtName} แล้ว และส่งผู้เล่น ${returnedPlayers.length} คนกลับไปอยู่คิวแรกเรียบร้อย`
+            : `ลบสนาม ${courtName} เรียบร้อย`,
+      });
+    }
+
     if (action === 'set') {
       const unauthorized = await requireAdmin(req);
       if (unauthorized) return unauthorized;
@@ -365,6 +513,13 @@ export async function POST(req: Request) {
           { ok: false, error: error.message, message: 'บันทึกการตั้งค่าไม่สำเร็จ' },
           { status: 500 }
         );
+      }
+
+      // Reset unlocked reshuffle slot overrides when matchmaking mode or rules change
+      if (key === 'MatchMode' || key === 'MatchRules') {
+        await s
+          .from('system_config')
+          .upsert({ key: 'AutoSlotOverrides', value: '{}' }, { onConflict: 'key' });
       }
 
       // If PlayStartTime changed while courts are currently staged in the future, re-align them

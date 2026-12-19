@@ -2,6 +2,7 @@ import { getBangkokDateStr, getBangkokDayRange } from '@/lib/time';
 import {
   DEFAULT_MATCH_RULES,
   normalizeMatchMode,
+  type AutoSlotOverridesMap,
   type ManualPreviewRow,
   type MatchMode,
   type MatchRules,
@@ -1511,7 +1512,8 @@ export function generatePreviewQueue(
   matchMode: MatchMode = 'balanced',
   history: MatchHistory[] = [],
   targetDate: Date = new Date(),
-  rules: MatchRules = DEFAULT_MATCH_RULES
+  rules: MatchRules = DEFAULT_MATCH_RULES,
+  autoOverrides: AutoSlotOverridesMap = {}
 ): PreviewMatch[] {
   const normalizedMode = normalizeMatchMode(matchMode);
   const workingIndex = buildHistoryIndex(history, targetDate);
@@ -1583,12 +1585,57 @@ export function generatePreviewQueue(
     addMatchToHistoryIndex(workingIndex, [t1[0].id, t1[1].id], [t2[0].id, t2[1].id]);
   };
 
+  let autoSlotIndex = 0;
+
   while (workingQueue.length >= 4 && previews.length < manualResolved.length + maxAutoMatches) {
-    // Joint 2-match optimization when exactly 8 players remain
+    // Check unlocked reshuffled slot override first (stays isManual: false so Admin can reshuffle again!)
+    const slotOverride = autoOverrides[String(autoSlotIndex)];
+    if (slotOverride) {
+      const byId = new Map(workingQueue.map((p, idx) => [String(p.id), { player: p, idx }]));
+      const found = slotOverride.ids.map((id) => byId.get(String(id)));
+      if (found.every((entry) => Boolean(entry))) {
+        const p1 = found[0]!.player;
+        const p2 = found[1]!.player;
+        const p3 = found[2]!.player;
+        const p4 = found[3]!.player;
+        const t1: [WaitingPlayer, WaitingPlayer] = [toWaitingPlayer(p1), toWaitingPlayer(p2)];
+        const t2: [WaitingPlayer, WaitingPlayer] = [toWaitingPlayer(p3), toWaitingPlayer(p4)];
+        const diff = round1(Math.abs(p1.skill + p2.skill - (p3.skill + p4.skill)));
+        const reasons = getDuplicateReasonsFromIndex(t1, t2, workingIndex);
+        const matchNumber = previews.length + 1;
+
+        previews.push({
+          dbId: null,
+          matchId: `auto-${matchNumber}`,
+          isManual: false,
+          matchNumber,
+          teams: [t1, t2],
+          diff,
+          isDuplicate: reasons.length > 0,
+          reasons,
+          qualityTag: reasons.length > 0 ? 'ซ้ำวันนี้' : 'สุ่มใหม่',
+        });
+
+        addMatchToHistoryIndex(workingIndex, [t1[0].id, t1[1].id], [t2[0].id, t2[1].id]);
+
+        const removeSet = new Set(found.map((entry) => entry!.idx));
+        for (let idx = workingQueue.length - 1; idx >= 0; idx--) {
+          if (removeSet.has(idx)) {
+            workingQueue.splice(idx, 1);
+          }
+        }
+        autoSlotIndex++;
+        continue;
+      }
+    }
+
+    // Joint 2-match optimization when exactly 8 players remain and no override targets either final slot
     if (
       workingQueue.length === 8 &&
       previews.length + 2 <= manualResolved.length + maxAutoMatches &&
-      normalizedMode !== 'random'
+      normalizedMode !== 'random' &&
+      !autoOverrides[String(autoSlotIndex)] &&
+      !autoOverrides[String(autoSlotIndex + 1)]
     ) {
       const joint = optimizeFinalTwoMatches(
         workingQueue,
@@ -1600,6 +1647,7 @@ export function generatePreviewQueue(
       if (joint) {
         pushExtracted(joint[0]);
         pushExtracted(joint[1]);
+        autoSlotIndex += 2;
         break;
       }
     }
@@ -1608,6 +1656,7 @@ export function generatePreviewQueue(
     if (!match) break;
 
     pushExtracted(match);
+    autoSlotIndex++;
 
     const removeSet = new Set(match.indices);
     for (let idx = workingQueue.length - 1; idx >= 0; idx--) {

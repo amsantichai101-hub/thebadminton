@@ -12,7 +12,9 @@ import { requireSupabaseAdmin } from '@/lib/supabaseClient';
 import { getBangkokDayRange, getSessionWindowBounds } from '@/lib/time';
 import {
   normalizeMatchMode,
+  parseAutoSlotOverrides,
   parseMatchRules,
+  type AutoSlotOverridesMap,
   type ManualPreviewRow,
   type WaitingPlayer,
 } from '@/lib/types';
@@ -27,12 +29,13 @@ import {
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-function extractTimeFromId(id: string): number {
-  if (!id) return Date.now();
-  const match = id.match(/-(\d{10,})/);
-  return match ? parseInt(match[1], 10) : Date.now();
-}
-
+/**
+ * Reshuffles an UNLOCKED auto-generated preview match in-place WITHOUT locking it or any other auto queue.
+ * - Locked manual queues remain untouched.
+ * - Earlier unlocked auto queues remain unlocked in their current slots.
+ * - The target auto slot gets a fresh pairing from the remaining waiting pool (excluding recent reshuffles).
+ * - All subsequent unlocked slots (> targetAutoSlot) are cleared so they recalculate freshly from remaining waiters.
+ */
 export async function POST(req: Request) {
   try {
     const unauthorized = await requireAdmin(req);
@@ -40,8 +43,6 @@ export async function POST(req: Request) {
 
     const body = await req.json().catch(() => ({}));
     const targetMatchId = String(body?.matchId || '').trim();
-    const targetDbId =
-      body?.dbId != null && String(body.dbId).trim() !== '' ? String(body.dbId).trim() : null;
 
     if (!targetMatchId) {
       return NextResponse.json(
@@ -58,7 +59,7 @@ export async function POST(req: Request) {
       s
         .from('system_config')
         .select('key, value')
-        .in('key', ['MatchMode', 'MatchRules', 'PlayStartTime', 'PlayEndTime']),
+        .in('key', ['MatchMode', 'MatchRules', 'AutoSlotOverrides', 'PlayStartTime', 'PlayEndTime']),
       s.from('active_courts').select('p1_id, p2_id, p3_id, p4_id'),
       s
         .from('player_queue')
@@ -85,17 +86,21 @@ export async function POST(req: Request) {
     if (manualRes.error) throw manualRes.error;
     if (logsRes.error) throw logsRes.error;
 
-    const matchModeRow = (configRes.data || []).find((r) => r.key === 'MatchMode');
-    const matchRulesRow = (configRes.data || []).find((r) => r.key === 'MatchRules');
-    const playStartTime = (configRes.data || []).find((r) => r.key === 'PlayStartTime')?.value || '20:00';
-    const playEndTime = (configRes.data || []).find((r) => r.key === 'PlayEndTime')?.value || '22:30';
+    const cfgMap = new Map<string, string>();
+    for (const r of configRes.data || []) cfgMap.set(String(r.key), String(r.value ?? ''));
+
+    const playStartTime = cfgMap.get('PlayStartTime') || '20:00';
+    const playEndTime = cfgMap.get('PlayEndTime') || '22:30';
     const bounds = getSessionWindowBounds(playStartTime, playEndTime, now);
     const sessionDayStartMs = new Date(
       bounds.valid ? getBangkokDayRange(bounds.sessionDate).startIso : todayStartIso
     ).getTime();
-    const configuredMode = normalizeMatchMode(matchModeRow?.value);
+
+    const rawMode = cfgMap.get('MatchMode');
+    const configuredMode = normalizeMatchMode(rawMode);
     const effectiveMode = configuredMode === 'manual' ? 'balanced' : configuredMode;
-    const matchRules = parseMatchRules(matchRulesRow?.value, matchModeRow?.value);
+    const matchRules = parseMatchRules(cfgMap.get('MatchRules'), rawMode);
+    const currentOverrides = parseAutoSlotOverrides(cfgMap.get('AutoSlotOverrides'));
 
     const activePlayerIds = new Set<string>();
     for (const row of courtsRes.data || []) {
@@ -129,9 +134,9 @@ export async function POST(req: Request) {
       configuredMode,
       todayHistory,
       now,
-      matchRules
+      matchRules,
+      currentOverrides
     );
-    const manualPreviews = currentPreviews.filter((m) => m.isManual);
 
     const targetIndex = currentPreviews.findIndex((m) => m.matchId === targetMatchId);
     if (targetIndex === -1) {
@@ -142,53 +147,49 @@ export async function POST(req: Request) {
     }
 
     const targetMatch = currentPreviews[targetIndex];
-    const precedingMatches = currentPreviews.slice(0, targetIndex);
-    const existingManualIds = new Set(manualPreviews.map((m) => m.matchId));
-    const lockedPlayerIds = new Set<string>();
-    const workingIndex = buildHistoryIndex(todayHistory, now);
-
-    // Protect all other locked manual previews & preceding matches so reshuffle never steals locked players
-    for (const mp of manualPreviews) {
-      if (mp.matchId === targetMatchId) continue;
-      mp.teams.flat().forEach((p) => lockedPlayerIds.add(String(p.id)));
-      addMatchToHistoryIndex(
-        workingIndex,
-        [mp.teams[0][0].id, mp.teams[0][1].id],
-        [mp.teams[1][0].id, mp.teams[1][1].id]
+    if (targetMatch.isManual) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: 'MATCH_IS_LOCKED',
+          message: 'คิวนี้ถูกล็อกไว้แล้ว กรุณากดยกเลิกล็อกก่อนหากต้องการสุ่มใหม่',
+        },
+        { status: 409 }
       );
     }
 
-    const upserts: Array<{
-      court_name: string;
-      p1_id: string;
-      p2_id: string;
-      p3_id: string;
-      p4_id: string;
-      is_manual: boolean;
-    }> = [];
+    // 0-based index among unlocked auto-generated queues (strictly excluding locked manual queues)
+    const targetAutoSlot = currentPreviews
+      .slice(0, targetIndex)
+      .filter((m) => !m.isManual).length;
 
-    for (let i = 0; i < precedingMatches.length; i++) {
-      const m = precedingMatches[i];
+    const lockedPlayerIds = new Set<string>();
+    const workingIndex = buildHistoryIndex(todayHistory, now);
+
+    // 1) Reserve all explicitly locked manual queues
+    for (const m of currentPreviews) {
+      if (!m.isManual) continue;
       m.teams.flat().forEach((p) => lockedPlayerIds.add(String(p.id)));
       addMatchToHistoryIndex(
         workingIndex,
         [m.teams[0][0].id, m.teams[0][1].id],
         [m.teams[1][0].id, m.teams[1][1].id]
       );
-
-      if (!existingManualIds.has(m.matchId)) {
-        const timeOffset = Date.now() - 10000 + i;
-        upserts.push({
-          court_name: `U-pinned-${timeOffset}-${Math.floor(Math.random() * 10000)}`,
-          p1_id: m.teams[0][0].id,
-          p2_id: m.teams[0][1].id,
-          p3_id: m.teams[1][0].id,
-          p4_id: m.teams[1][1].id,
-          is_manual: true,
-        });
-      }
     }
 
+    // 2) Reserve players in earlier unlocked slots (0 .. targetAutoSlot - 1) WITHOUT locking them
+    for (let i = 0; i < targetIndex; i++) {
+      const m = currentPreviews[i];
+      if (m.isManual) continue;
+      m.teams.flat().forEach((p) => lockedPlayerIds.add(String(p.id)));
+      addMatchToHistoryIndex(
+        workingIndex,
+        [m.teams[0][0].id, m.teams[0][1].id],
+        [m.teams[1][0].id, m.teams[1][1].id]
+      );
+    }
+
+    // 3) Pool = everyone waiting from targetAutoSlot onwards (includes targetMatch + all later unlocked queues)
     const availableWaiters = waiting.filter(
       (p) => !p.isPaused && !lockedPlayerIds.has(String(p.id))
     );
@@ -204,21 +205,41 @@ export async function POST(req: Request) {
       [targetMatch.teams[1][0].id, targetMatch.teams[1][1].id]
     );
 
-    // Shuffle tail slightly while keeping today's history & excluding current match signature
-    const candidatePool = [...availableWaiters];
-    if (candidatePool.length > 4) {
-      // Rotate/shuffle candidates beyond #0 with random seed so repeated clicks explore fresh non-duplicate pairs
-      for (let i = candidatePool.length - 1; i > 1; i--) {
-        const j = 1 + Math.floor(Math.random() * i);
-        [candidatePool[i], candidatePool[j]] = [candidatePool[j], candidatePool[i]];
-      }
-    }
+    const prevExcludes = currentOverrides[String(targetAutoSlot)]?.excludeKeys || [];
+    const nextExcludes = Array.from(new Set([...prevExcludes, currentSig])).slice(-8);
 
-    const bestMatch = extractBestMatch(candidatePool, workingIndex, now, effectiveMode, {
+    // Shuffle tail beyond #0 so repeated clicks explore fresh combinations across the remaining pool
+    const makeCandidatePool = () => {
+      const copy = [...availableWaiters];
+      if (copy.length > 4) {
+        for (let i = copy.length - 1; i > 1; i--) {
+          const j = 1 + Math.floor(Math.random() * i);
+          [copy[i], copy[j]] = [copy[j], copy[i]];
+        }
+      }
+      return copy;
+    };
+
+    let bestMatch = extractBestMatch(makeCandidatePool(), workingIndex, now, effectiveMode, {
       seed: Math.floor(Math.random() * 0xffffffff),
-      excludeMatchKeys: new Set([currentSig]),
+      excludeMatchKeys: new Set(nextExcludes),
       rules: matchRules,
     });
+
+    // If all recent combinations were excluded, relax exclusion to just the immediately shown pair
+    if (
+      !bestMatch ||
+      buildMatchSignature(
+        [bestMatch.teams[0][0].id, bestMatch.teams[0][1].id],
+        [bestMatch.teams[1][0].id, bestMatch.teams[1][1].id]
+      ) === currentSig
+    ) {
+      bestMatch = extractBestMatch(makeCandidatePool(), workingIndex, now, effectiveMode, {
+        seed: Math.floor(Math.random() * 0xffffffff),
+        excludeMatchKeys: new Set([currentSig]),
+        rules: matchRules,
+      });
+    }
 
     if (!bestMatch) {
       return NextResponse.json(
@@ -227,41 +248,48 @@ export async function POST(req: Request) {
       );
     }
 
-    const baseTime = targetMatchId.startsWith('auto-')
-      ? Date.now()
-      : extractTimeFromId(targetMatchId);
-    const newReshuffledId = `U-reshuffle-${baseTime}-${Math.floor(Math.random() * 10000)}`;
-
-    upserts.push({
-      court_name: newReshuffledId,
-      p1_id: bestMatch.teams[0][0].id,
-      p2_id: bestMatch.teams[0][1].id,
-      p3_id: bestMatch.teams[1][0].id,
-      p4_id: bestMatch.teams[1][1].id,
-      is_manual: true,
-    });
-
-    // Save new rows first, then delete replaced manual preview row (prevents disappearing queues on error)
-    const { error: upsertErr } = await s
-      .from('manual_previews')
-      .upsert(upserts, { onConflict: 'court_name' });
-    if (upsertErr) throw upsertErr;
-
-    if (!targetMatchId.startsWith('auto-')) {
-      if (targetDbId) {
-        await s.from('manual_previews').delete().eq('id', targetDbId);
-      } else {
-        await s.from('manual_previews').delete().eq('court_name', targetMatchId);
+    // Build next AutoSlotOverrides:
+    // - Keep overrides strictly < targetAutoSlot (still unlocked)
+    // - Set targetAutoSlot to the new reshuffled match
+    // - Drop all overrides > targetAutoSlot so all later unlocked queues recalculate freshly!
+    const nextOverrides: AutoSlotOverridesMap = {};
+    for (const [slotStr, ov] of Object.entries(currentOverrides)) {
+      const slotNum = Number(slotStr);
+      if (Number.isInteger(slotNum) && slotNum >= 0 && slotNum < targetAutoSlot) {
+        nextOverrides[slotStr] = ov;
       }
     }
+
+    const newIds: [string, string, string, string] = [
+      String(bestMatch.teams[0][0].id),
+      String(bestMatch.teams[0][1].id),
+      String(bestMatch.teams[1][0].id),
+      String(bestMatch.teams[1][1].id),
+    ];
+
+    nextOverrides[String(targetAutoSlot)] = {
+      ids: newIds,
+      excludeKeys: nextExcludes,
+      updatedAt: now.toISOString(),
+    };
+
+    const { error: saveErr } = await s
+      .from('system_config')
+      .upsert(
+        { key: 'AutoSlotOverrides', value: JSON.stringify(nextOverrides) },
+        { onConflict: 'key' }
+      );
+    if (saveErr) throw saveErr;
 
     invalidateStateCache();
     return NextResponse.json({
       ok: true,
-      matchId: newReshuffledId,
+      matchId: targetMatchId,
+      autoSlot: targetAutoSlot,
+      isManual: false,
       isDuplicate: bestMatch.isDuplicate,
       reasons: bestMatch.reasons,
-      qualityTag: bestMatch.qualityTag,
+      qualityTag: bestMatch.isDuplicate ? 'ซ้ำวันนี้' : 'สุ่มใหม่',
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Reshuffle failed';

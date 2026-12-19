@@ -1849,29 +1849,66 @@ export default function Home() {
   }
 
   const handleRemoveCourt = async (courtToRemove: string) => {
-    const isCourtActive = (state?.playing || []).some((p) => p.court === courtToRemove)
-    if (isCourtActive) {
+    if ((state?.courtNames || []).length <= 1) {
       Swal.fire({
-        title: 'ไม่สามารถลบสนามได้',
-        text: `${courtToRemove} กำลังมีผู้เล่นใช้งานอยู่ กรุณากดจบแมตช์ก่อนลบ`,
-        icon: 'warning',
+        title: 'ไม่สามารถลบสนามสุดท้ายได้',
+        text: 'ต้องมีสนามเหลือในระบบอย่างน้อย 1 สนาม',
+        icon: 'info',
         confirmButtonColor: '#2563eb',
         confirmButtonText: 'เข้าใจแล้ว',
       })
       return
     }
 
+    const activeMatch = (state?.playing || []).find((p) => p.court === courtToRemove)
+    const activeNames = activeMatch
+      ? [activeMatch.p1Name, activeMatch.p2Name, activeMatch.p3Name, activeMatch.p4Name].filter(
+          Boolean
+        )
+      : []
+
     Swal.fire({
-      title: `ยืนยันลบ ${courtToRemove}?`,
-      icon: 'question',
+      title: activeMatch
+        ? `ยืนยันลบ ${courtToRemove} ที่กำลังมีคนเล่น?`
+        : `ยืนยันลบ ${courtToRemove}?`,
+      html: activeMatch
+        ? `<div class="text-sm text-slate-600 dark:text-slate-300 space-y-2 text-left">
+             <p>สนามนี้กำลังมีผู้เล่น 4 คน: <b class="text-slate-900 dark:text-white">${activeNames.join(', ')}</b></p>
+             <p class="text-xs text-blue-700 dark:text-sky-300 font-semibold">หากยืนยันลบ ระบบจะนำผู้เล่นทั้ง 4 คนกลับไปอยู่ <b>คิวรอคิวแรก (#1-#4)</b> ทันทีโดยไม่นับเป็นเกมที่จบแล้ว</p>
+           </div>`
+        : `ต้องการลบสนาม <b>${courtToRemove}</b> ออกจากรายการใช่หรือไม่?`,
+      icon: activeMatch ? 'warning' : 'question',
       showCancelButton: true,
       confirmButtonColor: '#ef4444',
-      confirmButtonText: 'ลบสนาม',
+      cancelButtonColor: '#64748b',
+      confirmButtonText: activeMatch ? 'ยืนยันลบและส่งกลับคิวแรก' : 'ลบสนาม',
       cancelButtonText: 'ยกเลิก',
+      reverseButtons: true,
     }).then(async (result) => {
       if (!result.isConfirmed) return
-      const currentCourts = (state?.courtNames || []).filter((c) => c !== courtToRemove)
-      await saveConfigKey('Courts', currentCourts.join(', '), `ลบสนาม ${courtToRemove} แล้ว`)
+      setIsGlobalProcessing(true)
+      try {
+        const res = await fetchWithTimeout(
+          '/api/config',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'remove_court', courtName: courtToRemove }),
+          },
+          15000
+        )
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok || data?.ok === false) {
+          Toast.fire({ title: data?.message || 'ลบสนามไม่สำเร็จ' })
+          return
+        }
+        await refresh(false, true)
+        Toast.fire({ title: data?.message || `ลบสนาม ${courtToRemove} แล้ว` })
+      } catch {
+        Toast.fire({ title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จระหว่างลบสนาม' })
+      } finally {
+        setIsGlobalProcessing(false)
+      }
     })
   }
 
