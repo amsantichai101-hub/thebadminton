@@ -3,6 +3,7 @@ export type MatchMode =
   | 'balanced'
   | 'fair-play'
   | 'similar-skill'
+  | 'skill-zones'
   | 'skill-gap'
   | 'remix'
   | 'random'
@@ -13,6 +14,7 @@ export const VALID_MATCH_MODES: readonly MatchMode[] = [
   'balanced',
   'fair-play',
   'similar-skill',
+  'skill-zones',
   'skill-gap',
   'remix',
   'random',

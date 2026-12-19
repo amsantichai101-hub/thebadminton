@@ -49,6 +49,7 @@ const MATCH_MODE_BADGE: Record<string, string> = {
   balanced: 'Balanced',
   'fair-play': 'Fair Play',
   'similar-skill': 'Similar',
+  'skill-zones': 'Skill Zones',
   'skill-gap': 'Skill Gap',
   remix: 'Remix',
   random: 'Random',

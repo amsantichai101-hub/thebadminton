@@ -658,6 +658,7 @@ export default function ProfileTab(props: any) {
                   <option value="balanced">Balanced (สมดุลคะแนนทีมใกล้เคียงที่สุด)</option>
                   <option value="fair-play">Fair Play (เน้นให้คนเล่นน้อยเกมวันนี้ได้ลงก่อน)</option>
                   <option value="similar-skill">Similar Skill (ฝีมือระดับใกล้เคียงกัน ≤ 1)</option>
+                  <option value="skill-zones">Skill Zones (แยกกลุ่มมือใหม่ 1–2.5 / กลุ่มเก่ง 3–5 ไม่ปนกัน)</option>
                   <option value="skill-gap">Skill Gap (คละมือแข็ง+มือใหม่ เจอ คละคู่)</option>
                   <option value="remix">Remix (สลับคู่และคู่แข่งใหม่ตลอดวัน)</option>
                   <option value="random">Random (สุ่มจับคู่แบบกันคู่ซ้ำวันนี้)</option>

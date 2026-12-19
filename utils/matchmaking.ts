@@ -427,6 +427,7 @@ function deriveQualityTag(
 ): string {
   if (isDuplicate) return 'ซ้ำวันนี้';
   if (mode === 'fair-play') return 'เน้นคนเล่นน้อย';
+  if (mode === 'skill-zones') return 'แบ่งโซนฝีมือ';
   if (mode === 'remix') return 'คละคู่ใหม่';
   if (mode === 'similar-skill') return spread <= 1 ? 'ฝีมือใกล้กัน' : 'จัดใกล้สุด';
   if (mode === 'skill-gap') return diff <= 0.5 ? 'คละมือสมดุล' : 'คละมือ';
@@ -435,6 +436,20 @@ function deriveQualityTag(
   if (diff <= 0.5) return 'สมดุลมาก';
   if (diff <= 1) return 'สมดุลดี';
   return 'คิวอัตโนมัติ';
+}
+
+/** Skill-zone mode only groups players from the same configured skill band. */
+function getSkillZone(skill: number): string {
+  if (skill >= 1 && skill <= 2.5) return 'beginner';
+  if (skill >= 3 && skill <= 5) return 'advanced';
+  // Keep values outside the defined bands isolated rather than mixing them across zones.
+  return `unclassified-${skill}`;
+}
+
+function hasOneSkillZone<T extends Player>(players: readonly T[]): boolean {
+  if (players.length === 0) return true;
+  const zone = getSkillZone(Number(players[0].skill));
+  return players.every((player) => getSkillZone(Number(player.skill)) === zone);
 }
 
 export function balanceTeams<T extends Player>(
@@ -779,6 +794,15 @@ function scoreCandidateSplit<T extends Player>(
         queueCost * 1.1;
       break;
     }
+    case 'skill-zones': {
+      // Skill-zone membership is a hard constraint; this score balances teams within a zone.
+      score =
+        diff * 12000 +
+        excessGames * 550 +
+        historyPenalty +
+        queueCost * 1.15;
+      break;
+    }
     case 'skill-gap': {
       // Pair strong+weak vs strong+weak (balanced totals + high intra-team mentoring gap) with FIFO priority.
       const mixBonus = Math.min(d1, 3) * 1600 + Math.min(d2, 3) * 1600;
@@ -955,13 +979,34 @@ export function extractBestMatch<T extends Player>(
     return extractRandomMatch(queue, index, targetDate, options);
   }
 
+  // In skill-zone mode, choose the earliest zone with at least four waiting players.
+  // This keeps the search bounded while ensuring later players in that zone are considered.
+  let sourceIndices: number[] | null = null;
+  if (normalizedMode === 'skill-zones') {
+    const zoneIndices = new Map<string, number[]>();
+    queue.forEach((player, queueIndex) => {
+      const zone = getSkillZone(Number(player.skill));
+      const indices = zoneIndices.get(zone) ?? [];
+      indices.push(queueIndex);
+      zoneIndices.set(zone, indices);
+    });
+    sourceIndices = [...zoneIndices.values()].find((indices) => indices.length >= 4) ?? null;
+    if (!sourceIndices) return null;
+    sourceIndices = sourceIndices.slice(0, 20);
+    queue = sourceIndices.map((queueIndex) => queue[queueIndex]);
+  }
+
   const windowSize = Math.min(
     queue.length,
-    normalizedMode === 'similar-skill' || normalizedMode === 'fair-play' ? 20 : 16
+    normalizedMode === 'similar-skill' || normalizedMode === 'fair-play' || normalizedMode === 'skill-zones' ? 20 : 16
   );
   const maxI = Math.min(
     windowSize - 3,
-    normalizedMode === 'similar-skill' || normalizedMode === 'fair-play' ? 8 : 5
+    normalizedMode === 'skill-zones'
+      ? windowSize - 3
+      : normalizedMode === 'similar-skill' || normalizedMode === 'fair-play'
+        ? 8
+        : 5
   );
   const tables = buildWindowTables(queue, windowSize, index, targetDate);
 
@@ -976,20 +1021,26 @@ export function extractBestMatch<T extends Player>(
 
     for (let i = 0; i < maxI; i++) {
       const jMax =
-        normalizedMode === 'similar-skill' || normalizedMode === 'fair-play'
+        normalizedMode === 'similar-skill' || normalizedMode === 'fair-play' || normalizedMode === 'skill-zones'
           ? windowSize - 2
           : Math.min(windowSize - 2, i + 7);
       for (let j = i + 1; j < jMax; j++) {
         const kMax =
-          normalizedMode === 'similar-skill' || normalizedMode === 'fair-play'
+          normalizedMode === 'similar-skill' || normalizedMode === 'fair-play' || normalizedMode === 'skill-zones'
             ? windowSize - 1
             : Math.min(windowSize - 1, j + 7);
         for (let k = j + 1; k < kMax; k++) {
           const lMax =
-            normalizedMode === 'similar-skill' || normalizedMode === 'fair-play'
+            normalizedMode === 'similar-skill' || normalizedMode === 'fair-play' || normalizedMode === 'skill-zones'
               ? windowSize
               : Math.min(windowSize, k + 7);
           for (let l = k + 1; l < lMax; l++) {
+            if (
+              normalizedMode === 'skill-zones' &&
+              !hasOneSkillZone([queue[i], queue[j], queue[k], queue[l]])
+            ) {
+              continue;
+            }
             const fourRepeat = hasFoursomeFast(
               queue,
               i,
@@ -1063,7 +1114,9 @@ export function extractBestMatch<T extends Player>(
         players: [t1[0], t1[1], t2[0], t2[1]],
         teams: [t1, t2],
         diff: bestDiff,
-        indices: bestTuple,
+        indices: sourceIndices
+          ? bestTuple.map((index) => sourceIndices![index]) as [number, number, number, number]
+          : bestTuple,
         isDuplicate: reasons.length > 0,
         reasons,
         qualityTag: deriveQualityTag(normalizedMode, bestDiff, bestSpread, reasons.length > 0),
@@ -1110,6 +1163,14 @@ function optimizeFinalTwoMatches<T extends Player>(
           if (x !== b && x !== c && x !== d) g2Arr.push(x);
         }
         const g2: [number, number, number, number] = [g2Arr[0], g2Arr[1], g2Arr[2], g2Arr[3]];
+
+        if (
+          mode === 'skill-zones' &&
+          (!hasOneSkillZone(g1.map((playerIndex) => eightPlayers[playerIndex])) ||
+            !hasOneSkillZone(g2.map((playerIndex) => eightPlayers[playerIndex])))
+        ) {
+          continue;
+        }
 
         const f1 = hasFoursomeFast(eightPlayers, g1[0], g1[1], g1[2], g1[3], 8, tables.pairMeets, index);
         const f2 = hasFoursomeFast(eightPlayers, g2[0], g2[1], g2[2], g2[3], 8, tables.pairMeets, index);
