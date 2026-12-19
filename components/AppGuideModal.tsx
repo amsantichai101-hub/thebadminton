@@ -472,7 +472,7 @@ export default function AppGuideModal({
               </h3>
               <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
                 {isAdminView
-                  ? 'อธิบายทุกฟีเจอร์แอดมิน หลักคำนวณคู่ + ตัวอย่างคู่จริงครบ 8 โหมด'
+                  ? 'อธิบายทุกฟีเจอร์แอดมิน หลักคำนวณคู่ + ตัวอย่างคู่จริงครบ 9 โหมด'
                   : 'วิธีใช้งานคิว แจ้งเตือน สถิติส่วนตัว และโหมดไกด์ทีละขั้น'}
               </p>
             </div>
@@ -732,7 +732,7 @@ export default function AppGuideModal({
               {/* All 8 Modes with Visual Matchup Examples */}
               <div className="space-y-3">
                 <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100 px-0.5">
-                  ตัวอย่างการจัดคู่จริงของทั้ง 8 โหมด (จากคิวจำลองด้านบน)
+                  ตัวอย่างการจัดคู่จริงของทั้ง 9 โหมด (จากคิวจำลองด้านบน)
                 </div>
 
                 {ADMIN_MODE_EXAMPLES.map((m) => {

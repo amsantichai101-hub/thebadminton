@@ -355,11 +355,11 @@ export default function ProfileTab(props: any) {
             </div>
             <div className="min-w-0">
               <h3 className="font-extrabold text-sm text-slate-900 dark:text-white leading-tight">
-                {admin ? 'คู่มือแอดมิน & Logic จับคู่ 8 โหมด' : 'คู่มือการใช้งานสำหรับผู้เล่น'}
+                {admin ? 'คู่มือแอดมิน & Logic จับคู่ 9 โหมด' : 'คู่มือการใช้งานสำหรับผู้เล่น'}
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 {admin
-                  ? 'อธิบายทุกฟีเจอร์แอดมิน, ตัวอย่างคู่จริงครบ 8 โหมด และโหมดไกด์'
+                  ? 'อธิบายทุกฟีเจอร์แอดมิน, ตัวอย่างคู่จริงครบ 9 โหมด และโหมดไกด์'
                   : 'วิธี Check In, ดูคิว, แจ้งเตือน, สถิติส่วนตัว และโหมดไกด์ทีละขั้น'}
               </p>
             </div>
