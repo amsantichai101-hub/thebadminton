@@ -52,6 +52,20 @@ const MATCH_MODE_BADGE: Record<string, string> = {
   manual: 'Manual',
 };
 
+/**
+ * Computes responsive font size from visible character length (ignoring Thai combining marks)
+ * so full player names display without ellipsis truncation.
+ */
+function getAdaptiveNameClass(rawName: string): string {
+  const visibleLen = String(rawName || '')
+    .trim()
+    .replace(/[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g, '').length;
+  if (visibleLen <= 8) return 'text-[13px] leading-tight';
+  if (visibleLen <= 12) return 'text-[11.5px] leading-tight';
+  if (visibleLen <= 16) return 'text-[10.5px] leading-tight';
+  return 'text-[9.5px] leading-[1.15]';
+}
+
 export default function HomeTab(props: any) {
   const {
     activeTab,
@@ -75,6 +89,9 @@ export default function HomeTab(props: any) {
     getSkillName,
     enableNotify,
     toggleEnableNotify,
+    showAnnouncement,
+    toggleShowAnnouncement,
+    openEditAnnouncement,
     toggleAllowPlayerFinish,
     toggleCheckoutReminder,
     swapSource,
@@ -393,7 +410,11 @@ export default function HomeTab(props: any) {
                     ) : myQueueNumber ? (
                       <span className="text-blue-700 dark:text-sky-300">
                         คิวที่ #{myQueueNumber}
-                        {estWaitMins > 0 ? ` · รอประมาณ ~${estWaitMins} นาที` : ''}
+                        {estWaitMins === 0
+                          ? ' · สนามว่างพร้อมลง'
+                          : estWaitMins !== null && estWaitMins > 0
+                            ? ` · รอประมาณ ~${estWaitMins} นาที`
+                            : ''}
                       </span>
                     ) : (
                       <span className="text-slate-500 dark:text-slate-400">
@@ -551,34 +572,36 @@ export default function HomeTab(props: any) {
                 const mood = playerMoods[String(id)];
                 return (
                   <div
-                    className={`relative px-2.5 py-2 rounded-2xl flex items-center justify-between gap-1.5 ${sTheme.pill} ${
+                    className={`relative px-2 py-2 rounded-2xl flex items-center justify-between gap-1 ${sTheme.pill} ${
                       isMe ? 'apple-me-glow' : ''
                     }`}
                   >
-                    <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
                       <span
                         className={`w-2.5 h-2.5 rounded-full shrink-0 ${sTheme.dot}`}
                         title={`Lv ${formatSkillValue(skill)}`}
                       />
-                      <span className="text-[13px] font-extrabold truncate tracking-tight">
+                      <span
+                        className={`${getAdaptiveNameClass(name)} font-extrabold tracking-tight whitespace-normal break-words text-left`}
+                      >
                         {name}
                       </span>
-                      {mood?.emoji && (
-                        <span
-                          className="text-xs shrink-0 leading-none"
-                          title={mood.label ? `${mood.emoji} ${mood.label}` : mood.emoji}
-                        >
-                          {mood.emoji}
-                        </span>
-                      )}
                     </div>
-                    {isMe ? (
-                      <span className="shrink-0 text-[9px] font-black px-1.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950">
-                        คุณ
-                      </span>
-                    ) : (
-                      <span className={`shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded-md tabular-nums ${sTheme.lvBadge}`}>
-                        {formatSkillValue(skill)}
+                    {(mood?.emoji || isMe) && (
+                      <span className="shrink-0 flex items-center gap-1">
+                        {mood?.emoji && (
+                          <span
+                            className="text-xs leading-none"
+                            title={mood.label ? `${mood.emoji} ${mood.label}` : mood.emoji}
+                          >
+                            {mood.emoji}
+                          </span>
+                        )}
+                        {isMe && (
+                          <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 leading-none">
+                            คุณ
+                          </span>
+                        )}
                       </span>
                     )}
                   </div>
@@ -975,7 +998,7 @@ export default function HomeTab(props: any) {
                                       setSwapSource({ matchId: m.matchId, playerId: p.id });
                                     }
                                   }}
-                                  className={`relative px-2.5 py-2.5 rounded-2xl text-[13px] font-extrabold transition flex items-center justify-between gap-1.5 ${
+                                  className={`relative px-2 py-2.5 rounded-2xl font-extrabold transition flex items-center justify-between gap-1 ${
                                     canSwap ? 'cursor-pointer hover:brightness-95 active:scale-95' : 'cursor-default'
                                   } ${pTheme.pill} ${
                                     isMe ? 'apple-me-glow' : ''
@@ -985,27 +1008,32 @@ export default function HomeTab(props: any) {
                                       : ''
                                   }`}
                                 >
-                                  <span className="flex items-center gap-1.5 min-w-0">
-                                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${pTheme.dot}`} />
-                                    <span className="truncate tracking-tight">{p.name}</span>
-                                    {mood?.emoji && (
-                                      <span
-                                        className="text-xs shrink-0 leading-none"
-                                        title={mood.label ? `${mood.emoji} ${mood.label}` : mood.emoji}
-                                      >
-                                        {mood.emoji}
-                                      </span>
-                                    )}
-                                  </span>
-                                  {isMe ? (
-                                    <span className="shrink-0 text-[9px] font-black px-1.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950">
-                                      คุณ
-                                    </span>
-                                  ) : (
+                                  <span className="flex items-center gap-1.5 min-w-0 flex-1">
                                     <span
-                                      className={`shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded-md tabular-nums ${pTheme.lvBadge}`}
+                                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${pTheme.dot}`}
+                                      title={`Lv ${formatSkillValue(p.skill)}`}
+                                    />
+                                    <span
+                                      className={`${getAdaptiveNameClass(p.name)} tracking-tight whitespace-normal break-words text-left`}
                                     >
-                                      {formatSkillValue(p.skill)}
+                                      {p.name}
+                                    </span>
+                                  </span>
+                                  {(mood?.emoji || isMe) && (
+                                    <span className="shrink-0 flex items-center gap-1">
+                                      {mood?.emoji && (
+                                        <span
+                                          className="text-xs leading-none"
+                                          title={mood.label ? `${mood.emoji} ${mood.label}` : mood.emoji}
+                                        >
+                                          {mood.emoji}
+                                        </span>
+                                      )}
+                                      {isMe && (
+                                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 leading-none">
+                                          คุณ
+                                        </span>
+                                      )}
                                     </span>
                                   )}
                                 </button>
@@ -1117,8 +1145,8 @@ export default function HomeTab(props: any) {
             <div className="space-y-2.5">
               <div className="flex items-center justify-between bg-blue-50/60 dark:bg-white/[0.04] px-4 py-3 rounded-2xl border border-blue-100 dark:border-white/[0.08]">
                 <div>
-                  <div className="text-xs font-bold text-slate-800 dark:text-slate-100">ระบบแจ้งเตือนและแถบประกาศ</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">เปิดหรือปิดแถบประกาศและการแจ้งเตือน Push ทั้งหมด</div>
+                  <div className="text-xs font-bold text-slate-800 dark:text-slate-100">ระบบแจ้งเตือน (Push)</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">เปิดหรือปิดการส่งแจ้งเตือน Push ทั้งหมด (แยกจากแถบประกาศ)</div>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer shrink-0">
                   <input
@@ -1130,6 +1158,39 @@ export default function HomeTab(props: any) {
                   <div className="w-10 h-6 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-blue-400 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600" />
                 </label>
               </div>
+
+              {toggleShowAnnouncement && (
+                <div className="flex items-center justify-between gap-2 bg-blue-50/60 dark:bg-white/[0.04] px-4 py-3 rounded-2xl border border-blue-100 dark:border-white/[0.08]">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2 flex-wrap">
+                      <span>แถบประกาศสีฟ้าด้านบน</span>
+                      {openEditAnnouncement && (
+                        <button
+                          type="button"
+                          onClick={openEditAnnouncement}
+                          className="text-[10px] font-bold text-blue-700 dark:text-sky-300 underline underline-offset-2"
+                        >
+                          แก้ข้อความ
+                        </button>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {state?.announcement
+                        ? `ข้อความ: ${state.announcement}`
+                        : 'เปิด-ปิดอิสระจากระบบแจ้งเตือน (ยังไม่มีข้อความประกาศ)'}
+                    </div>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      className="sr-only peer"
+                      checked={Boolean(showAnnouncement)}
+                      onChange={(e) => toggleShowAnnouncement(e.target.checked)}
+                    />
+                    <div className="w-10 h-6 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-blue-400 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-sky-500" />
+                  </label>
+                </div>
+              )}
 
               {toggleAllowPlayerFinish && (
                 <div className="flex items-center justify-between bg-blue-50/60 dark:bg-white/[0.04] px-4 py-3 rounded-2xl border border-blue-100 dark:border-white/[0.08]">

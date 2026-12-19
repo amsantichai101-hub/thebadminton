@@ -32,6 +32,7 @@ export const revalidate = 0;
 const ALLOWED_CONFIG_KEYS = new Set<string>([
   'Courts',
   'Announcement',
+  'ShowAnnouncement',
   'AutoMatch',
   'GlobalShowPreview',
   'EnableNotify',
@@ -48,6 +49,7 @@ const ALLOWED_CONFIG_KEYS = new Set<string>([
 ]);
 
 const BOOLEAN_KEYS = new Set<string>([
+  'ShowAnnouncement',
   'AutoMatch',
   'GlobalShowPreview',
   'EnableNotify',

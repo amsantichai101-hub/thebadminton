@@ -21,7 +21,7 @@ export default function QueueTab(props: any) {
   const {
     activeTab,
     state,
-    enableNotify,
+    showAnnouncement,
     queueSubTab,
     setQueueSubTab,
     searchQueue,
@@ -50,7 +50,9 @@ export default function QueueTab(props: any) {
 
   if (activeTab !== 'queue') return null;
 
-  const hasAnnouncement = !!(state?.announcement && enableNotify);
+  const hasAnnouncement = Boolean(
+    state?.announcement && (showAnnouncement ?? state?.showAnnouncement !== false)
+  );
   const waitingList = state?.waiting || [];
   const pendingList = state?.pending || [];
   const playerMoods: Record<string, { emoji: string; label?: string }> = state?.playerMoods || {};

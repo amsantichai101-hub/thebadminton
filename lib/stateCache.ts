@@ -443,6 +443,7 @@ export async function fetchFreshPublicState(options?: {
     courtNames: effectiveCourtNames,
     scheduledCourts,
     announcement: getConfig('Announcement') || '',
+    showAnnouncement: getConfig('ShowAnnouncement') !== 'false',
     autoMatch: getConfig('AutoMatch') === 'true',
     globalShowPreview: getConfig('GlobalShowPreview') !== 'false',
     enableNotify: getConfig('EnableNotify') !== 'false',

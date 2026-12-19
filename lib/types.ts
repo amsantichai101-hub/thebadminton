@@ -160,6 +160,7 @@ export type AppState = {
   courtNames: string[];
   scheduledCourts?: ScheduledCourt[];
   announcement: string;
+  showAnnouncement: boolean;
   autoMatch: boolean;
   globalShowPreview: boolean;
   enableNotify: boolean;

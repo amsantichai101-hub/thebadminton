@@ -13,6 +13,7 @@ import {
   type WaitingPlayer as Player,
 } from '@/lib/types'
 import { normalizePlayerName } from '@/lib/nameMatch'
+import { estimatePlayerWaitMinutes } from '@/lib/waitTime'
 import { supabase } from '@/lib/supabaseClient'
 import {
   Home as HomeIcon,
@@ -74,6 +75,7 @@ const EMPTY_STATE: AppState = {
   courtNames: [],
   scheduledCourts: [],
   announcement: '',
+  showAnnouncement: true,
   autoMatch: false,
   globalShowPreview: true,
   enableNotify: true,
@@ -248,6 +250,8 @@ export default function Home() {
 
   const [enableNotify, setEnableNotify] = useState(true)
   const enableNotifyRef = useRef(true)
+  const [showAnnouncement, setShowAnnouncement] = useState(true)
+  const [waitClockMs, setWaitClockMs] = useState(() => Date.now())
 
   const [activeTab, setActiveTab] = useState<'home' | 'queue' | 'notifications' | 'profile'>('home')
   const [queueSubTab, setQueueSubTab] = useState<'waiting' | 'pending'>('waiting')
@@ -336,30 +340,18 @@ export default function Home() {
   const avgMatchDuration =
     state?.avgMatchDuration && state.avgMatchDuration > 0 ? state.avgMatchDuration : 20
 
-  const estWaitMins = (() => {
-    if (myWaitIndex === -1 || !myProfile) return 0
-    const teamIndex = Math.floor(myWaitIndex / 4)
-    const groupsToCollect = teamIndex + 1
-
-    const courtRemaining = (state?.playing || []).map((c) => {
-      const elapsed = (Date.now() - new Date(c.startTime).getTime()) / 60000
-      return Math.max(avgMatchDuration - elapsed, 0)
-    })
-
-    while (courtRemaining.length < courtsCount) courtRemaining.push(0)
-
-    const timeline = courtRemaining.sort((a, b) => a - b)
-    let estimatedFinish = 0
-
-    for (let i = 0; i < groupsToCollect; i++) {
-      const nextAvailable = timeline.shift() ?? 0
-      const finishTime = nextAvailable + avgMatchDuration
-      timeline.push(finishTime)
-      timeline.sort((a, b) => a - b)
-      if (i === groupsToCollect - 1) estimatedFinish = finishTime
-    }
-    return Math.max(1, Math.ceil(estimatedFinish))
-  })()
+  const estWaitMins = myProfile
+    ? estimatePlayerWaitMinutes({
+        playerId: myProfile.id,
+        activeWaiting,
+        previewQueue: state?.previewQueue || [],
+        playing: state?.playing || [],
+        courtCount: courtsCount,
+        avgMatchDuration,
+        scheduledCourts: state?.scheduledCourts || [],
+        nowMs: waitClockMs,
+      })
+    : null
 
   const getSkillColor = (skill: number | undefined) => {
     return getSkillTheme(skill).avatar
@@ -565,6 +557,12 @@ export default function Home() {
           d.enableNotify !== undefined ? d.enableNotify === 'true' || d.enableNotify === true : true
         setEnableNotify(notifyVal)
         enableNotifyRef.current = notifyVal
+        const showAnnVal =
+          d.showAnnouncement !== undefined
+            ? d.showAnnouncement === 'true' || d.showAnnouncement === true
+            : true
+        setShowAnnouncement(showAnnVal)
+        setWaitClockMs(Date.now())
       } catch {
         if (seq !== refreshSeqRef.current) return
         setConnectionError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง')
@@ -841,6 +839,12 @@ export default function Home() {
       prevStatusRef.current = currentStatus
     }
   }, [state, hasRealState, myProfile, myWaitIndex, previewQueue, amIPlaying, myActiveCourt, triggerNotification])
+
+  // Keep estimated wait time ticking smoothly every 30s
+  useEffect(() => {
+    const t = setInterval(() => setWaitClockMs(Date.now()), 30000)
+    return () => clearInterval(t)
+  }, [])
 
   // Auto-prune stale selected IDs when waiting queue updates (prevents ghost selection)
   useEffect(() => {
@@ -1175,8 +1179,36 @@ export default function Home() {
       await saveConfigKey(
         'EnableNotify',
         String(checked),
-        `${checked ? 'เปิด' : 'ปิด'}ระบบแจ้งเตือนและแถบประกาศแล้ว`
+        `${checked ? 'เปิด' : 'ปิด'}ระบบแจ้งเตือน (Push) แล้ว`
       )
+    }
+  }
+
+  const toggleShowAnnouncement = async (checked: boolean) => {
+    setShowAnnouncement(checked)
+    if (admin) {
+      await saveConfigKey(
+        'ShowAnnouncement',
+        String(checked),
+        `${checked ? 'แสดง' : 'ซ่อน'}แถบประกาศด้านบนแล้ว`
+      )
+    }
+  }
+
+  const openEditAnnouncement = async () => {
+    if (!admin) return
+    const { value: txt } = await Swal.fire({
+      title: 'แก้ไขประกาศด้านบน',
+      input: 'text',
+      inputValue: state?.announcement || '',
+      inputPlaceholder: 'พิมพ์ข้อความประกาศ (เว้นว่างเพื่อลบข้อความ)',
+      showCancelButton: true,
+      confirmButtonText: 'บันทึก',
+      cancelButtonText: 'ยกเลิก',
+      confirmButtonColor: '#2563eb',
+    })
+    if (txt !== undefined) {
+      await saveConfigKey('Announcement', String(txt), 'อัปเดตข้อความประกาศแล้ว')
     }
   }
 
@@ -2776,6 +2808,9 @@ export default function Home() {
     executePlayerSwap,
     enableNotify,
     toggleEnableNotify,
+    showAnnouncement,
+    toggleShowAnnouncement,
+    openEditAnnouncement,
     toggleAutoMatch,
     toggleAutoApprove,
     toggleEnforcePlayTime,
@@ -2868,7 +2903,7 @@ export default function Home() {
     )
   }
 
-  const hasAnnouncement = !!(state?.announcement && enableNotify)
+  const hasAnnouncement = Boolean(state?.announcement && showAnnouncement)
   const unreadNotifyCount = notifyHistory.filter((n) => !n.isRead).length
 
   const MainContent = fullscreen ? (
@@ -2914,26 +2949,24 @@ export default function Home() {
             <AlertCircle className="w-3.5 h-3.5 shrink-0 text-sky-200" />
             <div className="flex-1 font-semibold truncate">{state?.announcement}</div>
             {admin && (
-              <button
-                onClick={async () => {
-                  const { value: txt } = await Swal.fire({
-                    title: 'แก้ไขประกาศด้านบน',
-                    input: 'text',
-                    inputValue: state?.announcement || '',
-                    showCancelButton: true,
-                    confirmButtonText: 'บันทึก',
-                    cancelButtonText: 'ยกเลิก',
-                    confirmButtonColor: '#2563eb',
-                  })
-                  if (txt !== undefined) {
-                    await saveConfigKey('Announcement', String(txt), 'อัปเดตประกาศแล้ว')
-                  }
-                }}
-                aria-label="แก้ไขประกาศ"
-                className="pl-2.5 border-l border-blue-400/50 text-blue-100 hover:text-white transition"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-1.5 pl-2.5 border-l border-blue-400/50 shrink-0">
+                <button
+                  onClick={openEditAnnouncement}
+                  aria-label="แก้ไขประกาศ"
+                  title="แก้ไขข้อความประกาศ"
+                  className="text-blue-100 hover:text-white transition p-0.5"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => toggleShowAnnouncement(false)}
+                  aria-label="ซ่อนแถบประกาศด้านบน"
+                  title="ปิดแถบประกาศด้านบน (ไม่กระทบการแจ้งเตือน)"
+                  className="text-blue-100 hover:text-white transition p-0.5"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             )}
           </div>
         </div>

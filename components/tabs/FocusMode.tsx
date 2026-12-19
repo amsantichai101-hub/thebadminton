@@ -42,6 +42,15 @@ const MODE_LABELS: Record<string, string> = {
   manual: 'Manual',
 };
 
+function getSidebarNameClass(rawName: string): string {
+  const visibleLen = String(rawName || '')
+    .trim()
+    .replace(/[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g, '').length;
+  if (visibleLen <= 8) return 'text-xs leading-tight';
+  if (visibleLen <= 12) return 'text-[11px] leading-tight';
+  return 'text-[10px] leading-[1.15]';
+}
+
 /** Isolated 1-second clock so the entire court board doesn't re-render every second */
 function LiveBoardClock() {
   const [now, setNow] = useState(() => new Date());
@@ -203,24 +212,31 @@ export default function FocusMode(props: any) {
   const PlayerMagnet = ({ id, name, skill }: { id?: string; name: string; skill: number }) => {
     const sTheme = getSkillTheme(skill);
     const mood = id ? playerMoods[String(id)] : undefined;
+    const visibleLen = String(name || '')
+      .trim()
+      .replace(/[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g, '').length;
+    const sizeCls =
+      visibleLen <= 8
+        ? 'text-sm xl:text-base leading-tight'
+        : visibleLen <= 13
+          ? 'text-xs xl:text-sm leading-tight'
+          : 'text-[11px] xl:text-xs leading-[1.15]';
+
     return (
       <div
-        className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl w-full overflow-hidden ${sTheme.pill}`}
+        className={`flex items-center justify-between gap-1.5 px-2.5 py-2.5 rounded-2xl w-full ${sTheme.pill}`}
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <div className={`w-3 h-3 rounded-full shrink-0 ${sTheme.dot}`} title={`Lv ${formatSkillValue(skill)}`} />
-          <div className="text-sm xl:text-base font-extrabold leading-tight truncate text-left tracking-tight">
+          <div className={`${sizeCls} font-extrabold text-left tracking-tight whitespace-normal break-words`}>
             {name}
           </div>
-          {mood?.emoji && (
-            <span className="text-sm shrink-0 leading-none" title={mood.label || mood.emoji}>
-              {mood.emoji}
-            </span>
-          )}
         </div>
-        <span className={`shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded-md tabular-nums ${sTheme.lvBadge}`}>
-          {formatSkillValue(skill)}
-        </span>
+        {mood?.emoji && (
+          <span className="text-sm shrink-0 leading-none" title={mood.label || mood.emoji}>
+            {mood.emoji}
+          </span>
+        )}
       </div>
     );
   };
@@ -575,13 +591,18 @@ export default function FocusMode(props: any) {
                           return (
                             <div
                               key={p.id}
-                              className={`px-2 py-2 rounded-xl text-xs font-extrabold flex items-center justify-between gap-1 truncate ${pt.pill}`}
+                              className={`px-2 py-2 rounded-xl font-extrabold flex items-center justify-between gap-1 ${pt.pill}`}
                             >
-                              <span className="flex items-center gap-1.5 min-w-0">
-                                <span className={`w-2 h-2 rounded-full shrink-0 ${pt.dot}`} />
-                                <span className="truncate">{p.name}</span>
+                              <span className="flex items-center gap-1.5 min-w-0 flex-1">
+                                <span
+                                  className={`w-2 h-2 rounded-full shrink-0 ${pt.dot}`}
+                                  title={`Lv ${formatSkillValue(p.skill)}`}
+                                />
+                                <span className={`${getSidebarNameClass(p.name)} whitespace-normal break-words text-left`}>
+                                  {p.name}
+                                </span>
                               </span>
-                              {mood?.emoji && <span className="text-xs shrink-0">{mood.emoji}</span>}
+                              {mood?.emoji && <span className="text-xs shrink-0 leading-none">{mood.emoji}</span>}
                             </div>
                           );
                         })}

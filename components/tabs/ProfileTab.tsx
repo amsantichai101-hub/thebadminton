@@ -94,6 +94,9 @@ export default function ProfileTab(props: any) {
     globalPreview,
     enableNotify,
     toggleEnableNotify,
+    showAnnouncement,
+    toggleShowAnnouncement,
+    openEditAnnouncement,
     playStartTime,
     setPlayStartTime,
     playEndTime,
@@ -527,9 +530,9 @@ export default function ProfileTab(props: any) {
             <div className="bg-slate-950/60 p-4 rounded-2xl border border-blue-900/50 space-y-4">
               <div className="flex justify-between items-center gap-3">
                 <div>
-                  <div className="text-xs font-bold text-white">ระบบแจ้งเตือนและแถบประกาศ (EnableNotify)</div>
+                  <div className="text-xs font-bold text-white">ระบบแจ้งเตือน (Push / EnableNotify)</div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
-                    เปิดเพื่อให้ส่ง Web Push ถึงผู้เล่นและแสดงแถบประกาศด้านบน
+                    เปิดเพื่อให้ส่ง Web Push ถึงผู้เล่นเมื่อถึงคิว (แยกอิสระจากแถบประกาศด้านบน)
                   </div>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer shrink-0">
@@ -542,6 +545,39 @@ export default function ProfileTab(props: any) {
                   <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-500" />
                 </label>
               </div>
+
+              {toggleShowAnnouncement && (
+                <div className="border-t border-slate-800/80 pt-4 flex justify-between items-center gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white flex items-center gap-2 flex-wrap">
+                      <span>แถบประกาศสีฟ้าด้านบน (ShowAnnouncement)</span>
+                      {openEditAnnouncement && (
+                        <button
+                          type="button"
+                          onClick={openEditAnnouncement}
+                          className="text-[11px] font-bold text-sky-400 hover:text-sky-300 underline underline-offset-2"
+                        >
+                          แก้ข้อความ
+                        </button>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5 truncate">
+                      {state?.announcement
+                        ? `ข้อความปัจจุบัน: ${state.announcement}`
+                        : 'เปิด-ปิดแถบสีฟ้าด้านบนได้อิสระโดยไม่อิงจากระบบแจ้งเตือน'}
+                    </div>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      className="sr-only peer"
+                      checked={Boolean(showAnnouncement)}
+                      onChange={(e) => toggleShowAnnouncement(e.target.checked)}
+                    />
+                    <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-sky-500" />
+                  </label>
+                </div>
+              )}
 
               <div className="border-t border-slate-800/80 pt-4 flex justify-between items-center gap-3">
                 <div>
