@@ -826,7 +826,7 @@ export default function ProfileTab(props: any) {
                 onClick={openBroadcastModal}
                 className="col-span-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition active:scale-[0.99]"
               >
-                <Megaphone className="w-4 h-4" /> ส่งแจ้งเตือนกลุ่ม (Broadcast)
+                <Megaphone className="w-4 h-4" /> ส่งแจ้งเตือน (รายคน / หลายคน / ทั้งก๊วน)
               </button>
 
               <button

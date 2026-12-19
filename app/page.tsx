@@ -49,6 +49,7 @@ import SmartCheckInModal from '@/components/SmartCheckInModal'
 import SmartSignOutModal from '@/components/SmartSignOutModal'
 import AdminAddMemberModal from '@/components/AdminAddMemberModal'
 import AdminMemberManagerModal from '@/components/AdminMemberManagerModal'
+import AdminNotifyModal from '@/components/AdminNotifyModal'
 import CourtManagerModal from '@/components/CourtManagerModal'
 import InstallPWA from '@/components/InstallPWA'
 import ShareAppModal from '@/components/ShareAppModal'
@@ -271,6 +272,8 @@ export default function Home() {
   const [isCourtManagerOpen, setIsCourtManagerOpen] = useState(false)
   const [isAddMemberModalOpen, setIsAddMemberModalOpen] = useState(false)
   const [isMemberManagerOpen, setIsMemberManagerOpen] = useState(false)
+  const [isNotifyModalOpen, setIsNotifyModalOpen] = useState(false)
+  const [notifyInitialIds, setNotifyInitialIds] = useState<string[]>([])
   const [isGuideModalOpen, setIsGuideModalOpen] = useState(false)
   const [isShareModalOpen, setIsShareModalOpen] = useState(false)
   const [tourRole, setTourRole] = useState<'player' | 'admin'>('player')
@@ -430,6 +433,7 @@ export default function Home() {
       isSignOutModalOpen ||
       isAddMemberModalOpen ||
       isMemberManagerOpen ||
+      isNotifyModalOpen ||
       isCourtManagerOpen ||
       isGuideModalOpen ||
       isShareModalOpen ||
@@ -452,6 +456,7 @@ export default function Home() {
     isSignOutModalOpen,
     isAddMemberModalOpen,
     isMemberManagerOpen,
+    isNotifyModalOpen,
     isCourtManagerOpen,
     isGuideModalOpen,
     isShareModalOpen,
@@ -2436,64 +2441,14 @@ export default function Home() {
     })
   }
 
-  const openBroadcastModal = () => {
-    Swal.fire({
-      title: 'ส่งแจ้งเตือนกลุ่ม (Broadcast)',
-      html: `
-        <div class="flex flex-col gap-3 text-left">
-          <div><label class="text-[10px] font-bold text-slate-500 uppercase">กรองวันที่ลงทะเบียนแจ้งเตือน (เว้นว่าง = ส่งทุกอุปกรณ์)</label><input type="date" id="bcDate" value="" class="w-full p-2.5 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500"></div>
-          <div><label class="text-[10px] font-bold text-slate-500 uppercase">หัวข้อการแจ้งเตือน</label><input type="text" id="bcTitle" placeholder="เช่น ประกาศจากก๊วนแบดมินตัน" class="w-full p-2.5 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500"></div>
-          <div><label class="text-[10px] font-bold text-slate-500 uppercase">เนื้อหา</label><textarea id="bcMessage" rows="3" placeholder="พิมพ์ข้อความที่ต้องการส่ง..." class="w-full p-2.5 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500"></textarea></div>
-        </div>
-      `,
-      showCancelButton: true,
-      confirmButtonText: 'ส่งแจ้งเตือน',
-      cancelButtonText: 'ยกเลิก',
-      confirmButtonColor: '#2563eb',
-      preConfirm: () => {
-        const date = (document.getElementById('bcDate') as HTMLInputElement).value
-        const title = (document.getElementById('bcTitle') as HTMLInputElement).value.trim()
-        const message = (document.getElementById('bcMessage') as HTMLTextAreaElement).value.trim()
-        if (!title) {
-          Swal.showValidationMessage('กรุณาใส่หัวข้อ')
-          return false
-        }
-        if (!message) {
-          Swal.showValidationMessage('กรุณาใส่เนื้อหา')
-          return false
-        }
-        return { date: date || undefined, title, message }
-      },
-    }).then(async (r) => {
-      if (!r.isConfirmed || !r.value) return
-      setIsGlobalProcessing(true)
-      try {
-        const res = await fetch('/api/webpush', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'broadcast',
-            date: r.value.date,
-            title: r.value.title,
-            message: r.value.message,
-          }),
-        })
-        const data = await res.json().catch(() => ({}))
-        if (!res.ok) {
-          Swal.fire('ไม่สามารถส่งได้', data.error || data.message || 'ไม่พบอุปกรณ์ที่ลงทะเบียน', 'info')
-        } else {
-          Swal.fire(
-            'ส่งแจ้งเตือนเรียบร้อย',
-            `ส่งถึงอุปกรณ์ ${data.count ?? 0} จากทั้งหมด ${data.total ?? 0} เครื่อง`,
-            'success'
-          )
-        }
-      } catch (e: any) {
-        Swal.fire('ผิดพลาด', e.message, 'error')
-      } finally {
-        setIsGlobalProcessing(false)
-      }
-    })
+  const openBroadcastModal = (initialIds: string[] = []) => {
+    setNotifyInitialIds(Array.isArray(initialIds) ? initialIds : [])
+    setIsNotifyModalOpen(true)
+  }
+
+  const openNotifyForPlayer = (playerId: string) => {
+    setNotifyInitialIds(playerId ? [String(playerId)] : [])
+    setIsNotifyModalOpen(true)
   }
 
   const showDailyReportMenu = () => {
@@ -2870,7 +2825,8 @@ export default function Home() {
     auth,
     logout,
     openAdminEditPlayer,
-    openBroadcastModal,
+    openBroadcastModal: () => openBroadcastModal([]),
+    openNotifyForPlayer,
     showDailyReportMenu,
     showAnalyticsMenu,
     exportRegisteredToday,
@@ -3316,6 +3272,13 @@ export default function Home() {
         onChanged={async () => {
           await refresh(false, true)
         }}
+      />
+
+      <AdminNotifyModal
+        isOpen={isNotifyModalOpen}
+        onClose={() => setIsNotifyModalOpen(false)}
+        state={state}
+        initialSelectedIds={notifyInitialIds}
       />
 
       <AppGuideModal

@@ -68,6 +68,7 @@ export default function HomeTab(props: any) {
     openSignOut,
     openAddMember,
     openMemberManager,
+    openBroadcastModal,
     openCourtManager,
     myProfile,
     getMySkillLevel,
@@ -1190,9 +1191,18 @@ export default function HomeTab(props: any) {
                     <button
                       type="button"
                       onClick={openMemberManager}
-                      className="col-span-2 py-2.5 px-3 rounded-xl bg-white hover:bg-blue-50 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-800 dark:text-slate-100 border border-blue-200/80 dark:border-white/[0.1] text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
+                      className="py-2.5 px-3 rounded-xl bg-white hover:bg-blue-50 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-800 dark:text-slate-100 border border-blue-200/80 dark:border-white/[0.1] text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
                     >
-                      <Users className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" /> จัดการสมาชิกทั้งหมด (แก้ชื่อ/Lv/อารมณ์/ลบซ้ำ)
+                      <Users className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" /> จัดการสมาชิกทั้งหมด
+                    </button>
+                  )}
+                  {openBroadcastModal && (
+                    <button
+                      type="button"
+                      onClick={openBroadcastModal}
+                      className="py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
+                    >
+                      <Bell className="w-3.5 h-3.5" /> แจ้งเตือน (ระบุคน/กลุ่ม)
                     </button>
                   )}
                 </div>

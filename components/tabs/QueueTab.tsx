@@ -13,6 +13,7 @@ import {
   ArrowUp,
   ArrowDown,
   Clock,
+  Bell,
 } from 'lucide-react';
 import { getSkillTheme, formatSkillValue } from '@/lib/skillTheme';
 
@@ -44,6 +45,7 @@ export default function QueueTab(props: any) {
     handleApproveProcess,
     handleRejectPlayer,
     openAddMember,
+    openNotifyForPlayer,
   } = props;
 
   if (activeTab !== 'queue') return null;
@@ -377,6 +379,17 @@ export default function QueueTab(props: any) {
                       >
                         {isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
                       </button>
+
+                      {openNotifyForPlayer && (
+                        <button
+                          onClick={() => openNotifyForPlayer(p.id)}
+                          title={`ส่งแจ้งเตือนถึง ${displayName}`}
+                          aria-label={`ส่งแจ้งเตือนถึง ${displayName}`}
+                          className="w-8 h-8 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 rounded-xl flex items-center justify-center active:scale-95 transition border border-indigo-200/70 dark:border-indigo-800/60"
+                        >
+                          <Bell className="w-3.5 h-3.5" />
+                        </button>
+                      )}
 
                       <button
                         onClick={() => openAdminEditPlayer(p)}
