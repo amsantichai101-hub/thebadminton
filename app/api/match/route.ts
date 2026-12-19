@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/adminAuth';
 import { runServerAutoMatch } from '@/lib/autoMatch';
-import { VALID_MATCH_MODES, type MatchMode } from '@/lib/types';
+import { normalizeMatchMode, VALID_MATCH_MODES, type MatchMode } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -21,7 +21,7 @@ export async function POST(req: Request) {
       typeof body?.mode === 'string' ? body.mode.trim().toLowerCase() : undefined;
     const requestedMode: MatchMode | undefined =
       rawMode && (VALID_MATCH_MODES as readonly string[]).includes(rawMode)
-        ? (rawMode as MatchMode)
+        ? normalizeMatchMode(rawMode)
         : undefined;
 
     const result = await runServerAutoMatch({

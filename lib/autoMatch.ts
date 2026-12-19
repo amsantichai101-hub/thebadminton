@@ -12,6 +12,7 @@ import {
 import { getBangkokDayRange, getSessionWindowBounds, isWithinPlayWindow } from '@/lib/time';
 import {
   normalizeMatchMode,
+  parseMatchRules,
   type ManualPreviewRow,
   type MatchMode,
   type WaitingPlayer,
@@ -150,9 +151,11 @@ export async function runServerAutoMatch(options?: {
       : freeCourts.length;
   const targetCourts = freeCourts.slice(0, courtLimit);
 
+  const rawMatchMode = configMap.get('MatchMode');
   const matchMode: MatchMode = options?.mode
     ? normalizeMatchMode(options.mode)
-    : normalizeMatchMode(configMap.get('MatchMode'));
+    : normalizeMatchMode(rawMatchMode);
+  const matchRules = parseMatchRules(configMap.get('MatchRules'), rawMatchMode);
 
   const todayLogs = (logsRes.data || []) as MatchLogMini[];
   const todayPlayCounts = buildTodayPlayCountMap(todayLogs);
@@ -195,7 +198,9 @@ export async function runServerAutoMatch(options?: {
       remainingWaiting,
       remainingManualRows,
       matchMode,
-      workingHistory
+      workingHistory,
+      now,
+      matchRules
     );
 
     // Pick first preview whose 4 players are all non-paused (protects against paused player in pinned manual preview)

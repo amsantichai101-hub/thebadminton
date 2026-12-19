@@ -34,6 +34,7 @@ export type GuideActionId =
   | 'go-profile'
   | 'open-admin-login'
   | 'open-add-member'
+  | 'open-member-manager'
   | 'open-court-manager'
   | 'open-live-board'
   | 'start-player-tour'
@@ -188,6 +189,10 @@ const ADMIN_FEATURES_LIST = [
         detail: 'เปิดได้ทั้งจากแท็บ "คิว" และ Admin Console ค้นหาสมาชิกเก่าเพื่อกดเข้าคิวใน 1 แตะ (ปรับ Lv ละเอียดทีละ 0.5 ได้) หรือสร้างสมาชิกใหม่/Guest โดยอนุมัติเข้าคิวทันที ไม่ทับโปรไฟล์แอดมิน',
       },
       {
+        name: 'จัดการสมาชิกทั้งหมด (แก้ชื่อ / ระดับ / อารมณ์ / รวมและลบรายการซ้ำ)',
+        detail: 'ดูทะเบียนสมาชิกทั้งหมด ค้นหา/กรองรายชื่อซ้ำหรือคล้ายกัน แก้ไขชื่อ ระดับฝีมือ ประเภทสมาชิก และป้ายอารมณ์ได้ทันที พร้อมปุ่ม "รวมประวัติ & ลบซ้ำ" ที่ย้ายประวัติการเล่นทั้งหมดไปยังรหัสหลักให้ครบถ้วน',
+      },
+      {
         name: 'จัดการสนาม & ตั้งเวลาเพิ่มคอร์ทอัตโนมัติ',
         detail: 'เพิ่ม-ลดสนามทันที (กันลบสนามที่กำลังมีคนตี) และตั้งเวลาเปิดคอร์ทเสริมล่วงหน้า เช่น เพิ่ม Court 4 ตอน 21:00 น. เมื่อถึงเวลาระบบจะเปิดสนามและรัน Auto Match ให้เอง',
       },
@@ -241,94 +246,81 @@ type ModeExampleCard = {
 
 const ADMIN_MODE_EXAMPLES: ModeExampleCard[] = [
   {
-    mode: 'smart',
-    title: '1. Smart (ค่าเริ่มต้นแนะนำ)',
-    tag: 'FIFO + สมดุล + กันซ้ำ',
-    formula: 'ยึดคิว #1 มาก่อนได้เล่นก่อน + สมดุลทีม (Diff ต่ำ) + คู่หูในทีมห่าง ≤ 2 + จำนวนเกมน้อย + ห้ามคู่ซ้ำวันนี้',
-    bestFor: 'ก๊วนทั่วไปที่มีผู้เล่นหลายระดับคละกัน',
+    mode: 'balanced',
+    title: '1. Balanced (สมดุลทีม — แนะนำ)',
+    tag: 'ค่าเริ่มต้น · แต้มสูสีสุด',
+    formula: 'เน้นแบ่งแต้มรวม 2 ฝั่งให้สูสีที่สุด (Diff ต่ำสุด) และคุมความห่างในทีมไม่ให้เกิน 2 พร้อมผสานเงื่อนไข Checkbox ที่ติ๊กไว้',
+    bestFor: 'ก๊วนทั่วไปทุกสไตล์ ต้องการเกมสนุกแต้มเบียดกัน',
     teamA: [SAMPLE_POOL[0], SAMPLE_POOL[1]],
     teamB: [SAMPLE_POOL[2], SAMPLE_POOL[3]],
-    why: 'ดึงคิว #1 Jab และ #2 Song ที่รอนานสุดลงก่อนตามลำดับอนุมัติ แล้วจับกับ #3 Ohm และ #4 Ammy ได้แต้มรวม 8 vs 7 (Diff = 1) คู่หูห่างไม่เกิน 2 และไม่ข้ามคิวใครเลย',
-  },
-  {
-    mode: 'balanced',
-    title: '2. Balanced',
-    tag: 'เน้นแต้มทีมสูสีที่สุด',
-    formula: 'น้ำหนักคะแนนต่างระหว่างทีม (Diff) สูงสุด รองลงมาคือกันคู่ซ้ำและรักษาลำดับคิว #1',
-    bestFor: 'อยากให้ทุกเกมแต้มเบียดกันมันส์ที่สุด',
-    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[2]],
-    teamB: [SAMPLE_POOL[4], SAMPLE_POOL[1]],
-    why: 'ถ้าในคิวมีระดับห่างกัน ระบบจะยอมดึง #5 MM(Lv1) มาประกบคู่กับ #2 Song(Lv5) สู้กับ #1 Jab(Lv3) + #3 Ohm(Lv5) เพื่อให้คะแนนทีมเท่ากันเป๊ะ 8 vs 6 (Diff = 2)',
-  },
-  {
-    mode: 'fair-play',
-    title: '3. Fair Play',
-    tag: 'เกลี่ยจำนวนเกม + มาก่อนได้เล่นก่อน',
-    formula: 'น้ำหนัก "จำนวนเกมวันนี้น้อยกว่า" และ "เวลารอหลังอนุมัติ" สูงสุด แล้วค่อยจัดแบ่งทีมให้สมดุล',
-    bestFor: 'วันที่คนเยอะ สนามจำกัด อยากให้ทุกคนได้ตีจำนวนเกมเท่ากัน',
-    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[5]],
-    teamB: [SAMPLE_POOL[1], SAMPLE_POOL[2]],
-    why: 'ดันคนที่มี 0 เกมวันนี้ทั้งหมด (#1 Jab, #2 Song, #6 NonP) ลงสนามก่อนคนที่มี 2 เกม (#5 MM) และยังแบ่งทีมได้ 7 vs 10 (Diff = 3) อย่างลงตัว',
+    why: 'ดึงคิว #1 Jab(Lv3)+#2 Song(Lv5) สู้กับ #3 Ohm(Lv5)+#4 Ammy(Lv2) ได้แต้ม 8 vs 7 (Diff = 1) คู่หูไม่ห่างเกินไป และเคารพเงื่อนไข FIFO/เกมเท่ากัน/กันซ้ำตามที่ติ๊ก',
   },
   {
     mode: 'similar-skill',
-    title: '4. Similar Skill',
+    title: '2. Similar Skill (ระดับใกล้กัน)',
     tag: 'ฝีมือระดับเดียวกันทั้ง 4 คน',
-    formula: 'บีบช่วงฝีมือทั้ง 4 คนให้ห่างกันไม่เกิน 1 เลเวล (Spread ≤ 1) พร้อมดูแลคิว #1',
+    formula: 'บีบช่วงฝีมือทั้ง 4 คนให้ใกล้กันที่สุด (Spread ≤ 1) เพื่อให้จังหวะเกมเร็วเท่ากันทั้ง 4 คน',
     bestFor: 'อยากแยกวงมือตึงชนมือตึง มือใหม่ตีกับมือใหม่',
-    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[2]],
-    teamB: [SAMPLE_POOL[4], SAMPLE_POOL[3]],
-    why: 'จับกลุ่มฝีมือใกล้กัน (#1 Jab Lv3, #3 Ohm Lv5, #4 Ammy Lv2, #5 MM Lv1) มาตีด้วยกันเพื่อจังหวะเกมเร็วใกล้เคียงกัน โดยไม่เอามือใหม่ Lv1-2 มาปะทะมือตึง',
-  },
-  {
-    mode: 'skill-zones',
-    title: '5. Skill Zones',
-    tag: 'แยกโซนอ่อนและโซนเก่งแบบห้ามปน',
-    formula: 'Lv1–2.5 จัดกับ Lv1–2.5 เท่านั้น; Lv3–5 จัดกับ Lv3–5 เท่านั้น หากโซนใดมีไม่ครบ 4 คนจะรอ ไม่จับข้ามโซน',
-    bestFor: 'วันที่ต้องการแยกกลุ่มฝีมือชัดเจน ไม่ให้มือใหม่เจอกลุ่มมือเก่ง',
-    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[1]],
-    teamB: [SAMPLE_POOL[2], SAMPLE_POOL[5]],
-    why: 'ตัวอย่างนี้เลือกผู้เล่น Lv3–5 ทั้ง 4 คน หากเป็นโซน Lv1–2.5 ก็จะแยกเป็นอีกแมตช์ โดยไม่มีผู้เล่นข้ามโซน',
+    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[5]],
+    teamB: [SAMPLE_POOL[1], SAMPLE_POOL[2]],
+    why: 'จับกลุ่มฝีมือใกล้กัน (#1 Jab Lv3, #6 NonP Lv4, #2 Song Lv5, #3 Ohm Lv5) มาตีด้วยกัน แทนการดึงมือใหม่ Lv1-2 มาปะทะมือตึง',
   },
   {
     mode: 'skill-gap',
-    title: '6. Skill Gap',
-    tag: 'พี่เลี้ยง (เก่ง+ใหม่) ชน (เก่ง+ใหม่)',
-    formula: 'ให้โบนัสคู่หูในทีมที่ระดับต่างกัน (มือแข็งช่วยแบกมือใหม่) โดยยังคุมคะแนนรวม 2 ฝั่งให้สูสี',
+    title: '3. Skill Gap (พี่เลี้ยง / คละมือ)',
+    tag: 'เก่ง+ใหม่ ชน เก่ง+ใหม่',
+    formula: 'ให้โบนัสคู่หูในทีมที่ระดับต่างกัน (มือแข็งพามือใหม่) โดยยังคุมแต้มรวม 2 ฝั่งให้สูสี',
     bestFor: 'ก๊วนบริษัทหรือก๊วนซ้อมที่อยากให้รุ่นพี่พารุ่นน้องตี',
-    teamA: [SAMPLE_POOL[4], SAMPLE_POOL[5]],
-    teamB: [SAMPLE_POOL[0], SAMPLE_POOL[1]],
-    why: 'ตั้งใจจับ #5 MM(Lv1)+#6 NonP(Lv4) สู้กับ #1 Jab(Lv3)+#2 Song(Lv5) ทำให้ทั้งสองฝั่งมีพี่เลี้ยงคุมเกมเหมือนกันและแต้มรวมเท่ากัน 5 vs 8',
-  },
-  {
-    mode: 'remix',
-    title: '7. Remix',
-    tag: 'สลับหน้าใหม่ทั้งวัน (คูณโทษซ้ำ 3 เท่า)',
-    formula: 'เพิ่มโทษการเจอคู่หูเดิม/คู่แข่งเดิม/คนจากเกมล่าสุดเป็น 3 เท่า เพื่อให้วนเจอเพื่อนใหม่ให้ครบทุกคน',
-    bestFor: 'ก๊วนสังคมที่เน้นตีวนทำความรู้จักเพื่อนใหม่ทั้งคืน',
-    teamA: [SAMPLE_POOL[0], SAMPLE_POOL[3]],
-    teamB: [SAMPLE_POOL[1], SAMPLE_POOL[4]],
-    why: 'หาก Jab เพิ่งคู่กับ Song หรือเจอ Ohm ในเกมก่อนหน้า โหมด Remix จะเปลี่ยนจับ Jab คู่ Ammy และให้ Song คู่ MM แทน เพื่อให้ได้หน้าใหม่ครบทุกคู่',
+    teamA: [SAMPLE_POOL[4], SAMPLE_POOL[1]],
+    teamB: [SAMPLE_POOL[3], SAMPLE_POOL[5]],
+    why: 'ตั้งใจจับ #5 MM(Lv1)+#2 Song(Lv5) สู้กับ #4 Ammy(Lv2)+#6 NonP(Lv4) ได้แต้มรวม 6 vs 6 (Diff = 0) ทั้งสองฝั่งมีพี่เลี้ยงคุมเกมเหมือนกัน',
   },
   {
     mode: 'random',
-    title: '8. Random',
-    tag: 'สุ่มสนุก แบบกันคู่ซ้ำวันนี้',
-    formula: 'ดึงคิว #1 เป็นตัวยืนแล้วสุ่มคละผู้เล่นอื่นในหน้าต่างคิว พร้อมเช็กไม่ให้ซ้ำคู่เดิมในวันนี้',
-    bestFor: 'ตีสนุกขำๆ เปลี่ยนบรรยากาศ ไม่ยึดติดระดับฝีมือ',
+    title: '4. Random (สุ่มสนุก)',
+    tag: 'สุ่มคละอิสระ + อิง Checkbox',
+    formula: 'สุ่มจับคู่คละกันอย่างอิสระ โดยยังเคารพเงื่อนไข Checkbox ทุกข้อที่แอดมินติ๊กไว้ (เช่น มาก่อนเล่นก่อน, กันซ้ำวันนี้, แยกโซน, ห่าง ≤ 1)',
+    bestFor: 'ตีสนุกขำๆ เปลี่ยนบรรยากาศ แต่ยังคุมกติกาพื้นฐานได้',
     teamA: [SAMPLE_POOL[0], SAMPLE_POOL[5]],
     teamB: [SAMPLE_POOL[2], SAMPLE_POOL[4]],
-    why: 'ยึด #1 Jab ไว้ไม่ให้รอนาน แล้วสุ่มเลือกอีก 3 คนและแบ่งข้างแบบอิสระ โดยยังป้องกันไม่ให้เกิดคู่หูซ้ำหรือ 4 คนเดิมซ้ำในวันนั้น',
+    why: 'หากติ๊ก FIFO และกันซ้ำวันนี้ จะยึด #1 Jab ไว้ไม่ให้รอนาน แล้วสุ่มเลือกอีก 3 คนโดยไม่ซ้ำคู่เดิมในวันนั้น',
   },
   {
     mode: 'manual',
-    title: '9. Manual',
-    tag: 'แอดมินจัดมือเองทั้งหมด',
-    formula: 'ปิดการสร้างคิวอัตโนมัติ แสดงเฉพาะคู่ที่แอดมินกดเลือก 4 คนจากหน้าคิว',
+    title: '5. Manual (จัดมือเองทั้งหมด)',
+    tag: 'แอดมินคุม 100%',
+    formula: 'ปิดการสร้างคิวอัตโนมัติ แสดงเฉพาะคู่ที่แอดมินกดเลือก 4 คนจากหน้าคิว (ยังคงเตือนหากซ้ำคู่เดิมวันนี้)',
     bestFor: 'แข่งขันทัวร์นาเมนต์หรือจัดแมตช์ตามตารางเฉพาะกิจ',
     teamA: [SAMPLE_POOL[0], SAMPLE_POOL[1]],
     teamB: [SAMPLE_POOL[2], SAMPLE_POOL[3]],
-    why: 'แอดมินเป็นผู้ควบคุม 100% ว่าจะให้ใครจับคู่ใคร ลงสนามไหน โดยระบบจะยังช่วยแจ้งเตือนถ้าคู่ที่จัดมือไปซ้ำกับประวัติวันนี้',
+    why: 'แอดมินเป็นผู้ควบคุม 100% ว่าจะให้ใครจับคู่ใคร ลงสนามไหน โดยระบบช่วยแจ้งเตือนเมื่อคู่ที่จัดไปซ้ำกับประวัติวันนี้',
+  },
+];
+
+const ADMIN_RULE_CHECKBOXES_GUIDE = [
+  {
+    name: 'มาก่อนได้เล่นก่อน (FIFO)',
+    detail: 'ยึดเวลาหลังอนุมัติเข้าคิวเป็นหลัก ดันคิว #1–#4 ลงสนามก่อน (ถ้าปิด ระบบจะเน้นสมดุล/ฝีมือล้วนโดยไม่ยึดลำดับคิว)',
+  },
+  {
+    name: 'เกลี่ยจำนวนเกมวันนี้ให้เท่ากัน',
+    detail: 'ดันผู้เล่นที่เล่นน้อยเกมกว่าวันนี้ลงสนามก่อน (แทนโหมด Fair Play เดิม และใช้ได้กับทุกโหมด)',
+  },
+  {
+    name: 'กันคู่หูซ้ำ / 4 คนเดิมวันนี้',
+    detail: 'รอบแรกห้ามจับคู่หูซ้ำหรือ 4 คนเดิมวันนี้เด็ดขาด หากคนเหลือน้อยจริงจะค่อยผ่อนปรนเพื่อให้คิวไม่ตัน',
+  },
+  {
+    name: 'คุมระดับฝีมือห่างกันไม่เกิน 1 เลเวล',
+    detail: 'บีบฝีมือทั้ง 4 คนให้ห่างกัน ≤ 1 เลเวล (ในโหมดพี่เลี้ยงจะคุมแต้มรวม 2 ฝั่งต่างกัน ≤ 1 แทน) และผ่อนปรนหากคนในระดับใกล้กันไม่ครบ 4',
+  },
+  {
+    name: 'แยกโซนฝีมือ (Lv1–2.5 / Lv3–5)',
+    detail: 'จัดโซนมือใหม่ (1–2.5) และโซนกลาง-ตึง (3–5) แยกกันไม่ปนกัน หากไม่มีโซนใดครบ 4 คนระบบจะคละให้เพื่อให้สนามไม่ว่างค้าง (แทนโหมด Skill Zones เดิม)',
+  },
+  {
+    name: 'เน้นสลับหน้าใหม่ทั้งวัน (3x)',
+    detail: 'คูณโทษซ้ำคู่หู/คู่แข่งและคนจากเกมล่าสุด 3 เท่า เพื่อวนเจอเพื่อนใหม่ให้ครบทุกคน (แทนโหมด Remix เดิม)',
   },
 ];
 
@@ -355,11 +347,11 @@ const ADMIN_STEPS: GuideStepItem[] = [
     actionId: 'open-court-manager',
   },
   {
-    title: '4. เลือกโหมดจับคู่ & ปรับคิวก่อนลงสนาม',
-    desc: 'เลือกโหมดจัดคู่ที่เหมาะกับวันนั้น (Smart / Balanced / Fair Play / Similar / Skill Zones / Skill Gap / Remix / Random / Manual) โดย Skill Zones จะแยกกลุ่มฝีมือ 1–2.5 กับ 3–5 และไม่จับข้ามโซน แตะชื่อบนการ์ดคิวถัดไปเพื่อสลับคน กดล็อกคิว หรือกดสุ่มคู่ใหม่ได้',
-    tip: 'Skill Zones จะรอจนมีผู้เล่นโซนเดียวกันครบ 4 คน แทนการจับข้ามโซน หากจัดคนลงคอร์ทก่อนเวลาเปิดก๊วน แล้วยังอยากเริ่มตีเลย ให้กด "เริ่มตีก่อนเวลา" บนการ์ดคอร์ทนั้น',
-    actionLabel: 'ไปหน้าสนาม',
-    actionId: 'go-home',
+    title: '4. เลือกโหมดจับคู่ 5 โหมดหลัก + ติ๊กเงื่อนไขเสริม (Checkbox)',
+    desc: 'เลือกโหมดหลักที่เหมาะกับวันนั้น (Balanced / Similar Skill / Skill Gap / Random / Manual) แล้วติ๊ก Checkbox เงื่อนไขที่ต้องการ เช่น มาก่อนได้เล่นก่อน, เกลี่ยเกมเท่ากัน, ฝีมือห่าง ≤ 1, แยกโซนฝีมือ, หรือสลับหน้าใหม่ ระบบจะนำเงื่อนไขไปใช้กับโหมดที่เลือกทันที',
+    tip: 'สามารถแตะชื่อบนการ์ดคิวถัดไปเพื่อสลับคน กดล็อกคิว หรือกดสุ่มคู่ใหม่ได้ และจัดการแก้ไข/ลบรายชื่อสมาชิกซ้ำได้ในเมนู "จัดการสมาชิกทั้งหมด"',
+    actionLabel: 'เปิดหน้าจัดการสมาชิกทั้งหมด',
+    actionId: 'open-member-manager',
   },
   {
     title: '5. เปิดแจ้งเตือนออกคิวทุก 30 นาที & Live Board',
@@ -429,11 +421,16 @@ export default function AppGuideModal({
   const isAdminView = admin && viewRole === 'admin';
   const currentSteps = isAdminView ? ADMIN_STEPS : PLAYER_STEPS;
   const activeStep = currentSteps[Math.min(stepIdx, currentSteps.length - 1)];
-  const currentMode = state?.matchMode || 'smart';
+  const currentMode = state?.matchMode || 'balanced';
 
   const runAction = (actionId?: GuideActionId) => {
     if (!actionId) return;
-    if ((actionId === 'open-add-member' || actionId === 'open-court-manager') && !admin) {
+    if (
+      (actionId === 'open-add-member' ||
+        actionId === 'open-member-manager' ||
+        actionId === 'open-court-manager') &&
+      !admin
+    ) {
       onClose();
       onTriggerAction('open-admin-login');
       return;
@@ -472,7 +469,7 @@ export default function AppGuideModal({
               </h3>
               <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
                 {isAdminView
-                  ? 'อธิบายทุกฟีเจอร์แอดมิน หลักคำนวณคู่ + ตัวอย่างคู่จริงครบ 9 โหมด'
+                  ? 'อธิบายทุกฟีเจอร์แอดมิน หลักคำนวณคู่ 5 โหมดหลัก + 6 เงื่อนไข Checkbox'
                   : 'วิธีใช้งานคิว แจ้งเตือน สถิติส่วนตัว และโหมดไกด์ทีละขั้น'}
               </p>
             </div>
@@ -729,10 +726,33 @@ export default function AppGuideModal({
                 </div>
               </div>
 
-              {/* All 8 Modes with Visual Matchup Examples */}
+              {/* 6 Composable Rule Checkboxes */}
+              <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/35 border border-indigo-200 dark:border-indigo-500/30 space-y-2.5">
+                <div className="text-xs font-extrabold text-indigo-950 dark:text-indigo-200 flex items-center gap-1.5">
+                  <Layers className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  6 เงื่อนไขเสริม (Checkbox) ที่นำไปใช้ร่วมกับโหมดหลักได้ทุกโหมด
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {ADMIN_RULE_CHECKBOXES_GUIDE.map((rule) => (
+                    <div
+                      key={rule.name}
+                      className="p-2.5 rounded-xl bg-white dark:bg-slate-900/80 border border-indigo-100 dark:border-white/10"
+                    >
+                      <div className="text-[11px] font-extrabold text-slate-900 dark:text-white">
+                        {rule.name}
+                      </div>
+                      <p className="text-[10px] text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
+                        {rule.detail}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* All 5 Core Modes with Visual Matchup Examples */}
               <div className="space-y-3">
                 <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100 px-0.5">
-                  ตัวอย่างการจัดคู่จริงของทั้ง 9 โหมด (จากคิวจำลองด้านบน)
+                  ตัวอย่างการจัดคู่จริงของทั้ง 5 โหมดหลัก (ปรับลดจาก 9 โหมดที่ซ้ำซ้อน)
                 </div>
 
                 {ADMIN_MODE_EXAMPLES.map((m) => {
@@ -991,8 +1011,8 @@ export const ADMIN_TOUR_STEPS: TourStepConfig[] = [
   {
     tab: 'profile',
     badge: 'ไกด์แอดมิน 4/4 · Admin Console',
-    title: 'ตั้งค่าทั้งหมด, โหมดจับคู่ 8 แบบ & จบแมตช์โดยผู้เล่น',
-    body: 'เลือกโหมดจับคู่, เปิด-ปิด Auto Approve, เปิดโหมดให้สมาชิกในเกมกดจบแมตช์เอง (มีนับถอยหลัง 10 วิ), เตือนออกคิวทุก 30 นาที, จัดการ/ตั้งเวลาเพิ่มคอร์ท และ Export CSV ได้ครบที่นี่',
+    title: '5 โหมดหลัก + 6 เงื่อนไข Checkbox & จัดการสมาชิก',
+    body: 'เลือกโหมดจับคู่ 5 โหมดหลักพร้อมติ๊กเงื่อนไขเสริม, จัดการสมาชิกทั้งหมด (แก้ชื่อ/Lv/อารมณ์/รวมซ้ำ), เปิด-ปิด Auto Approve, จบแมตช์โดยผู้เล่น, ตั้งเวลาคอร์ท และ Export CSV ได้ครบที่นี่',
   },
 ];
 

@@ -45,13 +45,9 @@ const SKILL_LEGEND = [
 ];
 
 const MATCH_MODE_BADGE: Record<string, string> = {
-  smart: 'Smart',
   balanced: 'Balanced',
-  'fair-play': 'Fair Play',
   'similar-skill': 'Similar',
-  'skill-zones': 'Skill Zones',
   'skill-gap': 'Skill Gap',
-  remix: 'Remix',
   random: 'Random',
   manual: 'Manual',
 };
@@ -71,6 +67,7 @@ export default function HomeTab(props: any) {
     openCheckIn,
     openSignOut,
     openAddMember,
+    openMemberManager,
     openCourtManager,
     myProfile,
     getMySkillLevel,
@@ -303,6 +300,9 @@ export default function HomeTab(props: any) {
             {state?.matchMode && (
               <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white dark:bg-white/[0.08] text-slate-700 dark:text-slate-200 border border-blue-200/70 dark:border-white/[0.12]">
                 {MATCH_MODE_BADGE[state.matchMode] || state.matchMode}
+                {state.matchMode !== 'manual' && state.matchRules?.splitSkillZones ? ' · แยกโซน' : ''}
+                {state.matchMode !== 'manual' && state.matchRules?.strictSkillDiff1 ? ' · Lv≤1' : ''}
+                {state.matchMode !== 'manual' && state.matchRules?.freshPeers ? ' · สลับหน้าใหม่' : ''}
               </span>
             )}
             {state?.autoMatch && (
@@ -1166,7 +1166,7 @@ export default function HomeTab(props: any) {
                 </div>
               )}
 
-              {(openAddMember || openCourtManager) && (
+              {(openAddMember || openCourtManager || openMemberManager) && (
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   {openAddMember && (
                     <button
@@ -1184,6 +1184,15 @@ export default function HomeTab(props: any) {
                       className="py-2.5 px-3 rounded-xl bg-white hover:bg-blue-50 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-800 dark:text-slate-100 border border-blue-200/80 dark:border-white/[0.1] text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
                     >
                       <Settings className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" /> จัดการ/ตั้งเวลาคอร์ท
+                    </button>
+                  )}
+                  {openMemberManager && (
+                    <button
+                      type="button"
+                      onClick={openMemberManager}
+                      className="col-span-2 py-2.5 px-3 rounded-xl bg-white hover:bg-blue-50 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-800 dark:text-slate-100 border border-blue-200/80 dark:border-white/[0.1] text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
+                    >
+                      <Users className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" /> จัดการสมาชิกทั้งหมด (แก้ชื่อ/Lv/อารมณ์/ลบซ้ำ)
                     </button>
                   )}
                 </div>

@@ -170,11 +170,14 @@ export default function SmartCheckInModal({
     }
 
     let cancelled = false;
+    const controller = new AbortController();
     setIsSearching(true);
     const timer = setTimeout(async () => {
+      const abortTimer = setTimeout(() => controller.abort(), 8000);
       try {
         const res = await fetch(`/api/player?q=${encodeURIComponent(trimmed)}&smart=1`, {
           cache: 'no-store',
+          signal: controller.signal,
         });
         const data = await res.json().catch(() => ({}));
         if (cancelled) return;
@@ -194,12 +197,14 @@ export default function SmartCheckInModal({
       } catch {
         if (!cancelled) setRemoteMatches([]);
       } finally {
+        clearTimeout(abortTimer);
         if (!cancelled) setIsSearching(false);
       }
     }, 220);
 
     return () => {
       cancelled = true;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [query, isOpen]);

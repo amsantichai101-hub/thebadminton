@@ -1,5 +1,7 @@
+import React, { useState } from 'react';
 import {
   User,
+  Users,
   CheckCircle2,
   Play,
   Clock,
@@ -24,6 +26,8 @@ import {
   BookOpen,
   Compass,
   QrCode,
+  Loader2,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
   getSkillTheme,
@@ -31,6 +35,44 @@ import {
   getDisplaySkillNumber,
   MOOD_PRESETS,
 } from '@/lib/skillTheme';
+import { DEFAULT_MATCH_RULES, type MatchRules } from '@/lib/types';
+
+const MATCH_RULE_OPTIONS: Array<{
+  key: keyof MatchRules;
+  title: string;
+  desc: string;
+}> = [
+  {
+    key: 'fifoFirst',
+    title: 'มาก่อนได้เล่นก่อน (FIFO)',
+    desc: 'ยึดลำดับเวลาหลังอนุมัติเข้าคิว ดันคิวแรกๆ ลงก่อน',
+  },
+  {
+    key: 'equalGames',
+    title: 'เกลี่ยจำนวนเกมวันนี้ให้เท่ากัน',
+    desc: 'ดันผู้เล่นที่ตีจำนวนเกมน้อยกว่าวันนี้ลงสนามก่อน',
+  },
+  {
+    key: 'noRepeatToday',
+    title: 'กันคู่หูซ้ำ / 4 คนเดิมวันนี้',
+    desc: 'เลี่ยงจับคู่หูเดิมหรือกลุ่ม 4 คนเดิมที่เพิ่งตีไปแล้วในวันนี้',
+  },
+  {
+    key: 'strictSkillDiff1',
+    title: 'คุมระดับฝีมือห่างกันไม่เกิน 1 เลเวล',
+    desc: 'บีบฝีมือทั้ง 4 คนให้ห่าง ≤ 1 (หรือแต้มรวมทีมต่าง ≤ 1 ในโหมดพี่เลี้ยง)',
+  },
+  {
+    key: 'splitSkillZones',
+    title: 'แยกโซนฝีมือ (Lv1–2.5 / Lv3–5)',
+    desc: 'จัดคนในโซนเดียวกันตีกันเอง ไม่ปนกัน (หากโซนใดไม่ครบ 4 จะคละให้ไม่ค้าง)',
+  },
+  {
+    key: 'freshPeers',
+    title: 'เน้นสลับหน้าใหม่ทั้งวัน (3x)',
+    desc: 'คูณโทษซ้ำคู่หูและคู่แข่ง 3 เท่า เพื่อวนเจอเพื่อนใหม่ตลอดคืน',
+  },
+];
 
 export default function ProfileTab(props: any) {
   const {
@@ -59,6 +101,8 @@ export default function ProfileTab(props: any) {
     savePlayTime,
     matchMode,
     updateMatchMode,
+    matchRules,
+    updateMatchRules,
     toggleAutoMatch,
     toggleAutoApprove,
     toggleEnforcePlayTime,
@@ -70,6 +114,7 @@ export default function ProfileTab(props: any) {
     executeAutoMatch,
     openBroadcastModal,
     openAddMember,
+    openMemberManager,
     openCourtManager,
     setFullscreen,
     exportRegisteredToday,
@@ -88,7 +133,36 @@ export default function ProfileTab(props: any) {
     startInteractiveTour,
   } = props;
 
+  const [pendingMoodKey, setPendingMoodKey] = useState<string | null>(null);
+
   if (activeTab !== 'profile') return null;
+
+  const activeRules: MatchRules = {
+    ...DEFAULT_MATCH_RULES,
+    ...(state?.matchRules || matchRules || {}),
+  };
+
+  const handleQuickMoodSelect = async (emoji: string, label: string, key: string) => {
+    if (!updateMyMood || isSavingMood || pendingMoodKey) return;
+    setPendingMoodKey(key);
+    try {
+      await updateMyMood(emoji, label);
+    } finally {
+      setPendingMoodKey(null);
+    }
+  };
+
+  const handleQuickMoodClear = async () => {
+    if (!clearMyMood || isSavingMood || pendingMoodKey) return;
+    setPendingMoodKey('clear');
+    try {
+      await clearMyMood();
+    } finally {
+      setPendingMoodKey(null);
+    }
+  };
+
+  const isMoodBusy = Boolean(isSavingMood || pendingMoodKey);
 
   const rawSkill = getMySkillLevel ? getMySkillLevel() : 0;
   const displaySkill = getDisplaySkillNumber(rawSkill);
@@ -187,25 +261,35 @@ export default function ProfileTab(props: any) {
               <div className="mb-5 p-3.5 rounded-2xl bg-blue-50/65 dark:bg-white/[0.04] border border-blue-100 dark:border-white/[0.08] space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                    <SmilePlus className="w-4 h-4 text-blue-600 dark:text-sky-400" />
-                    ป้ายอารมณ์วันนี้ (เพื่อนในคิวเห็นทันที)
+                    {isMoodBusy ? (
+                      <Loader2 className="w-4 h-4 text-blue-600 dark:text-sky-400 animate-spin" />
+                    ) : (
+                      <SmilePlus className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+                    )}
+                    {isMoodBusy
+                      ? pendingMoodKey === 'clear'
+                        ? 'กำลังเอาป้ายอารมณ์ออก...'
+                        : 'กำลังบันทึกป้ายอารมณ์...'
+                      : 'ป้ายอารมณ์วันนี้ (เพื่อนในคิวเห็นทันที)'}
                   </span>
                   <div className="flex items-center gap-1.5">
                     {myMood && clearMyMood && (
                       <button
                         type="button"
-                        disabled={isSavingMood}
-                        onClick={clearMyMood}
-                        className="text-[11px] font-bold text-slate-500 hover:text-rose-600 px-2 py-0.5 rounded-lg"
+                        disabled={isMoodBusy}
+                        onClick={handleQuickMoodClear}
+                        className="text-[11px] font-bold text-slate-500 hover:text-rose-600 disabled:opacity-50 px-2 py-0.5 rounded-lg inline-flex items-center gap-1"
                       >
-                        เอาออก
+                        {pendingMoodKey === 'clear' && <Loader2 className="w-3 h-3 animate-spin" />}
+                        <span>เอาออก</span>
                       </button>
                     )}
                     {openMoodPicker && (
                       <button
                         type="button"
+                        disabled={isMoodBusy}
                         onClick={openMoodPicker}
-                        className="text-[11px] font-bold text-blue-700 dark:text-sky-300 bg-white dark:bg-white/[0.08] px-2.5 py-1 rounded-lg border border-blue-200/80 dark:border-white/[0.1] hover:bg-blue-50 transition"
+                        className="text-[11px] font-bold text-blue-700 dark:text-sky-300 bg-white dark:bg-white/[0.08] px-2.5 py-1 rounded-lg border border-blue-200/80 dark:border-white/[0.1] hover:bg-blue-50 disabled:opacity-50 transition"
                       >
                         ตั้งเอง...
                       </button>
@@ -214,22 +298,30 @@ export default function ProfileTab(props: any) {
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {MOOD_PRESETS.slice(0, 6).map((preset) => {
+                    const key = `${preset.emoji}-${preset.label}`;
                     const active =
                       myMood?.emoji === preset.emoji && (myMood?.label || '') === preset.label;
+                    const isThisBusy = pendingMoodKey === key;
                     return (
                       <button
-                        key={preset.label}
+                        key={key}
                         type="button"
-                        disabled={isSavingMood}
-                        onClick={() => updateMyMood(preset.emoji, preset.label)}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition active:scale-95 ${
-                          active
-                            ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                            : 'bg-white dark:bg-slate-900/80 text-slate-700 dark:text-slate-200 border-blue-100 dark:border-white/[0.1] hover:border-blue-300'
+                        disabled={isMoodBusy}
+                        onClick={() => handleQuickMoodSelect(preset.emoji, preset.label, key)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition active:scale-95 disabled:cursor-wait ${
+                          isThisBusy
+                            ? 'bg-blue-600 text-white border-blue-600 shadow-sm ring-2 ring-blue-300'
+                            : active
+                              ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                              : `bg-white dark:bg-slate-900/80 text-slate-700 dark:text-slate-200 border-blue-100 dark:border-white/[0.1] hover:border-blue-300 ${isMoodBusy ? 'opacity-50' : ''}`
                         }`}
                       >
-                        <span>{preset.emoji}</span>
-                        <span>{preset.label}</span>
+                        {isThisBusy ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        ) : (
+                          <span>{preset.emoji}</span>
+                        )}
+                        <span>{isThisBusy ? 'กำลังบันทึก...' : preset.label}</span>
                       </button>
                     );
                   })}
@@ -355,11 +447,11 @@ export default function ProfileTab(props: any) {
             </div>
             <div className="min-w-0">
               <h3 className="font-extrabold text-sm text-slate-900 dark:text-white leading-tight">
-                {admin ? 'คู่มือแอดมิน & Logic จับคู่ 9 โหมด' : 'คู่มือการใช้งานสำหรับผู้เล่น'}
+                {admin ? 'คู่มือแอดมิน & Logic 5 โหมด + เงื่อนไขจัดคิว' : 'คู่มือการใช้งานสำหรับผู้เล่น'}
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 {admin
-                  ? 'อธิบายทุกฟีเจอร์แอดมิน, ตัวอย่างคู่จริงครบ 9 โหมด และโหมดไกด์'
+                  ? 'อธิบายทุกฟีเจอร์แอดมิน, ตัวอย่าง 5 โหมดหลัก + 6 เงื่อนไข Checkbox และจัดการสมาชิก'
                   : 'วิธี Check In, ดูคิว, แจ้งเตือน, สถิติส่วนตัว และโหมดไกด์ทีละขั้น'}
               </p>
             </div>
@@ -645,25 +737,79 @@ export default function ProfileTab(props: any) {
                 </div>
               </div>
 
-              <div className="bg-slate-950/60 p-3.5 rounded-2xl border border-blue-900/50">
-                <label className="text-xs font-bold mb-2 block text-slate-300">
-                  โหมดจัดคิว (ซิงค์ข้ามทุกอุปกรณ์)
-                </label>
-                <select
-                  value={matchMode}
-                  onChange={(e) => updateMatchMode(e.target.value)}
-                  className="w-full px-3 py-2.5 border border-slate-700 rounded-xl text-xs bg-slate-800 text-white outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
-                >
-                  <option value="smart">Smart (อัจฉริยะครบด้าน: สมดุลทีม + กันซ้ำวันนี้ + เกลี่ยคิว)</option>
-                  <option value="balanced">Balanced (สมดุลคะแนนทีมใกล้เคียงที่สุด)</option>
-                  <option value="fair-play">Fair Play (เน้นให้คนเล่นน้อยเกมวันนี้ได้ลงก่อน)</option>
-                  <option value="similar-skill">Similar Skill (ฝีมือระดับใกล้เคียงกัน ≤ 1)</option>
-                  <option value="skill-zones">Skill Zones (แยกกลุ่มมือใหม่ 1–2.5 / กลุ่มเก่ง 3–5 ไม่ปนกัน)</option>
-                  <option value="skill-gap">Skill Gap (คละมือแข็ง+มือใหม่ เจอ คละคู่)</option>
-                  <option value="remix">Remix (สลับคู่และคู่แข่งใหม่ตลอดวัน)</option>
-                  <option value="random">Random (สุ่มจับคู่แบบกันคู่ซ้ำวันนี้)</option>
-                  <option value="manual">Manual (จัดมือเองทั้งหมด)</option>
-                </select>
+              <div className="bg-slate-950/60 p-3.5 rounded-2xl border border-blue-900/50 space-y-3">
+                <div>
+                  <label className="text-xs font-bold mb-2 block text-slate-300">
+                    โหมดจัดคิวหลัก (5 โหมดกระชับ · ซิงค์ข้ามทุกอุปกรณ์)
+                  </label>
+                  <select
+                    value={matchMode}
+                    onChange={(e) => updateMatchMode(e.target.value)}
+                    className="w-full px-3 py-2.5 border border-slate-700 rounded-xl text-xs bg-slate-800 text-white outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                  >
+                    <option value="balanced">1. Balanced (สมดุลทีม — แนะนำ: แบ่งแต้ม 2 ฝั่งสูสีสุด)</option>
+                    <option value="similar-skill">2. Similar Skill (ระดับใกล้กัน — จับ 4 คนฝีมือใกล้เคียงกัน)</option>
+                    <option value="skill-gap">3. Skill Gap (พี่เลี้ยง / คละมือ — เก่ง+ใหม่ ชน เก่ง+ใหม่)</option>
+                    <option value="random">4. Random (สุ่มสนุก — คละอิสระตามเงื่อนไขที่ติ๊กด้านล่าง)</option>
+                    <option value="manual">5. Manual (จัดมือเองทั้งหมด — ปิดคิวอัตโนมัติ)</option>
+                  </select>
+                </div>
+
+                {updateMatchRules && (
+                  <div
+                    className={`pt-2.5 border-t border-slate-800/90 space-y-2 ${
+                      matchMode === 'manual' ? 'opacity-45 pointer-events-none' : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-sky-300 flex items-center gap-1.5">
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        เงื่อนไขเสริม (นำไปใช้กับโหมดที่เลือกทันที)
+                      </span>
+                      {matchMode === 'manual' && (
+                        <span className="text-[10px] font-bold text-slate-400">
+                          โหมด Manual ไม่ใช้คิวอัตโนมัติ
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {MATCH_RULE_OPTIONS.map((rule) => {
+                        const checked = Boolean(activeRules[rule.key]);
+                        return (
+                          <label
+                            key={rule.key}
+                            className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition select-none ${
+                              checked
+                                ? 'bg-blue-500/15 border-blue-400/50 text-white'
+                                : 'bg-slate-900/80 border-slate-800 text-slate-300 hover:border-slate-700'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) =>
+                                updateMatchRules({
+                                  ...activeRules,
+                                  [rule.key]: e.target.checked,
+                                })
+                              }
+                              className="mt-0.5 h-4 w-4 rounded border-slate-600 text-blue-600 focus:ring-blue-500 bg-slate-800 shrink-0 cursor-pointer accent-blue-500"
+                            />
+                            <div className="min-w-0 leading-snug">
+                              <div className="text-[11px] font-extrabold text-white">
+                                {rule.title}
+                              </div>
+                              <div className="text-[10px] text-slate-400 mt-0.5">
+                                {rule.desc}
+                              </div>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -701,6 +847,15 @@ export default function ProfileTab(props: any) {
                   </span>
                 )}
               </button>
+
+              {openMemberManager && (
+                <button
+                  onClick={openMemberManager}
+                  className="col-span-2 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold py-3 rounded-xl flex items-center justify-center gap-2 border border-blue-500/40 transition active:scale-[0.99]"
+                >
+                  <Users className="w-4 h-4 text-sky-400" /> จัดการสมาชิกทั้งหมด (แก้ชื่อ / ระดับ / อารมณ์ / ลบซ้ำ)
+                </button>
+              )}
 
               <button
                 onClick={() => setFullscreen(true)}

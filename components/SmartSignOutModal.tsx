@@ -141,11 +141,14 @@ export default function SmartSignOutModal({
     setIsSubmitting(true);
     setErrorMsg(null);
     setServerCandidates([]);
+    const controller = new AbortController();
+    const abortTimer = setTimeout(() => controller.abort(), 12000);
     try {
       const res = await fetch('/api/checkout', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ id: targetInput }),
+        signal: controller.signal,
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data?.ok === false) {
@@ -161,8 +164,9 @@ export default function SmartSignOutModal({
       await onSignedOut(String(data.id || targetInput), String(data.name || targetInput));
       onClose();
     } catch {
-      setErrorMsg('เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ กรุณาลองใหม่');
+      setErrorMsg('เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จหรือหมดเวลา กรุณาลองใหม่');
     } finally {
+      clearTimeout(abortTimer);
       setIsSubmitting(false);
     }
   };

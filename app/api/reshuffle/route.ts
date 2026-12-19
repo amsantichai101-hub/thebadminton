@@ -10,7 +10,12 @@ import {
 } from '@/lib/stateCache';
 import { requireSupabaseAdmin } from '@/lib/supabaseClient';
 import { getBangkokDayRange, getSessionWindowBounds } from '@/lib/time';
-import { normalizeMatchMode, type ManualPreviewRow, type WaitingPlayer } from '@/lib/types';
+import {
+  normalizeMatchMode,
+  parseMatchRules,
+  type ManualPreviewRow,
+  type WaitingPlayer,
+} from '@/lib/types';
 import {
   addMatchToHistoryIndex,
   buildHistoryIndex,
@@ -50,7 +55,10 @@ export async function POST(req: Request) {
     const { startIso: todayStartIso, endIso: todayEndIso } = getBangkokDayRange();
 
     const [configRes, courtsRes, waitingRes, manualRes, logsRes] = await Promise.all([
-      s.from('system_config').select('key, value').in('key', ['MatchMode', 'PlayStartTime', 'PlayEndTime']),
+      s
+        .from('system_config')
+        .select('key, value')
+        .in('key', ['MatchMode', 'MatchRules', 'PlayStartTime', 'PlayEndTime']),
       s.from('active_courts').select('p1_id, p2_id, p3_id, p4_id'),
       s
         .from('player_queue')
@@ -78,6 +86,7 @@ export async function POST(req: Request) {
     if (logsRes.error) throw logsRes.error;
 
     const matchModeRow = (configRes.data || []).find((r) => r.key === 'MatchMode');
+    const matchRulesRow = (configRes.data || []).find((r) => r.key === 'MatchRules');
     const playStartTime = (configRes.data || []).find((r) => r.key === 'PlayStartTime')?.value || '20:00';
     const playEndTime = (configRes.data || []).find((r) => r.key === 'PlayEndTime')?.value || '22:30';
     const bounds = getSessionWindowBounds(playStartTime, playEndTime, now);
@@ -85,7 +94,8 @@ export async function POST(req: Request) {
       bounds.valid ? getBangkokDayRange(bounds.sessionDate).startIso : todayStartIso
     ).getTime();
     const configuredMode = normalizeMatchMode(matchModeRow?.value);
-    const effectiveMode = configuredMode === 'manual' ? 'smart' : configuredMode;
+    const effectiveMode = configuredMode === 'manual' ? 'balanced' : configuredMode;
+    const matchRules = parseMatchRules(matchRulesRow?.value, matchModeRow?.value);
 
     const activePlayerIds = new Set<string>();
     for (const row of courtsRes.data || []) {
@@ -113,7 +123,14 @@ export async function POST(req: Request) {
       (r) => !r.created_at || isTimestampInSessionDay(r.created_at, sessionDayStartMs)
     );
     const todayHistory = buildTodayHistoryFromLogs(todayLogs);
-    const currentPreviews = generatePreviewQueue(waiting, manualRows, configuredMode, todayHistory, now);
+    const currentPreviews = generatePreviewQueue(
+      waiting,
+      manualRows,
+      configuredMode,
+      todayHistory,
+      now,
+      matchRules
+    );
     const manualPreviews = currentPreviews.filter((m) => m.isManual);
 
     const targetIndex = currentPreviews.findIndex((m) => m.matchId === targetMatchId);
@@ -200,6 +217,7 @@ export async function POST(req: Request) {
     const bestMatch = extractBestMatch(candidatePool, workingIndex, now, effectiveMode, {
       seed: Math.floor(Math.random() * 0xffffffff),
       excludeMatchKeys: new Set([currentSig]),
+      rules: matchRules,
     });
 
     if (!bestMatch) {

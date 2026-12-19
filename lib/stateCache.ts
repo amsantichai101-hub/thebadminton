@@ -8,6 +8,7 @@ import {
 } from '@/lib/time';
 import {
   normalizeMatchMode,
+  parseMatchRules,
   type AppState,
   type ManualPreviewRow,
   type PlayerMood,
@@ -348,7 +349,9 @@ export async function fetchFreshPublicState(options?: {
   const effectiveCourtNames = courtNames.length > 0 ? courtNames : ['Court 1', 'Court 2'];
   const playStartTime = getConfig('PlayStartTime') || '20:00';
   const playEndTime = getConfig('PlayEndTime') || '22:30';
-  const matchMode = normalizeMatchMode(getConfig('MatchMode'));
+  const rawMatchMode = getConfig('MatchMode');
+  const matchMode = normalizeMatchMode(rawMatchMode);
+  const matchRules = parseMatchRules(getConfig('MatchRules'), rawMatchMode);
   const enforcePlayTime = getConfig('EnforcePlayTime') === 'true';
   const autoSessionSchedule = getConfig('AutoSessionSchedule') !== 'false';
   const allowPlayerFinish = getConfig('AllowPlayerFinish') === 'true';
@@ -415,7 +418,8 @@ export async function fetchFreshPublicState(options?: {
     todayManualRows,
     matchMode,
     todayHistory,
-    now
+    now,
+    matchRules
   );
   const manualPreviews = previewQueue.filter((m) => m.isManual);
 
@@ -458,6 +462,7 @@ export async function fetchFreshPublicState(options?: {
     sessionStartIso: bounds.valid ? bounds.sessionStartIso : null,
     sessionEndIso: bounds.valid ? bounds.sessionEndIso : null,
     matchMode,
+    matchRules,
     courtCount: effectiveCourtNames.length,
     avgMatchDuration,
     waiting,

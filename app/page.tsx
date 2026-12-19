@@ -2,13 +2,15 @@
 
 import { useEffect, useState, useRef, useCallback } from 'react'
 import Swal from 'sweetalert2'
-import type {
-  AppState,
-  MatchMode,
-  PlayerLifetimeStats,
-  PlayerTodayStats,
-  PreviewMatch,
-  WaitingPlayer as Player,
+import {
+  DEFAULT_MATCH_RULES,
+  type AppState,
+  type MatchMode,
+  type MatchRules,
+  type PlayerLifetimeStats,
+  type PlayerTodayStats,
+  type PreviewMatch,
+  type WaitingPlayer as Player,
 } from '@/lib/types'
 import { normalizePlayerName } from '@/lib/nameMatch'
 import { supabase } from '@/lib/supabaseClient'
@@ -46,6 +48,7 @@ import MoodPickerModal from '@/components/MoodPickerModal'
 import SmartCheckInModal from '@/components/SmartCheckInModal'
 import SmartSignOutModal from '@/components/SmartSignOutModal'
 import AdminAddMemberModal from '@/components/AdminAddMemberModal'
+import AdminMemberManagerModal from '@/components/AdminMemberManagerModal'
 import CourtManagerModal from '@/components/CourtManagerModal'
 import InstallPWA from '@/components/InstallPWA'
 import ShareAppModal from '@/components/ShareAppModal'
@@ -88,7 +91,8 @@ const EMPTY_STATE: AppState = {
   playEndTime: '22:30',
   sessionStartIso: null,
   sessionEndIso: null,
-  matchMode: 'smart',
+  matchMode: 'balanced',
+  matchRules: DEFAULT_MATCH_RULES,
   courtCount: 0,
   avgMatchDuration: 20,
   isAdmin: false,
@@ -226,6 +230,7 @@ export default function Home() {
 
   const [isLoading, setIsLoading] = useState(true)
   const [isGlobalProcessing, setIsGlobalProcessing] = useState(false)
+  const [showProcessingEscape, setShowProcessingEscape] = useState(false)
   const [connectionError, setConnectionError] = useState<string | null>(null)
   const [hasRealState, setHasRealState] = useState(false)
 
@@ -234,7 +239,8 @@ export default function Home() {
   const [searchPending, setSearchPending] = useState('')
   const [searchQueue, setSearchQueue] = useState('')
   const [selectedPending, setSelectedPending] = useState<string[]>([])
-  const [matchMode, setMatchMode] = useState<MatchMode>('smart')
+  const [matchMode, setMatchMode] = useState<MatchMode>('balanced')
+  const [matchRules, setMatchRules] = useState<MatchRules>(DEFAULT_MATCH_RULES)
   const [globalPreview, setGlobalPreview] = useState(true)
   const [playStartTime, setPlayStartTime] = useState('20:00')
   const [playEndTime, setPlayEndTime] = useState('22:30')
@@ -264,6 +270,7 @@ export default function Home() {
 
   const [isCourtManagerOpen, setIsCourtManagerOpen] = useState(false)
   const [isAddMemberModalOpen, setIsAddMemberModalOpen] = useState(false)
+  const [isMemberManagerOpen, setIsMemberManagerOpen] = useState(false)
   const [isGuideModalOpen, setIsGuideModalOpen] = useState(false)
   const [isShareModalOpen, setIsShareModalOpen] = useState(false)
   const [tourRole, setTourRole] = useState<'player' | 'admin'>('player')
@@ -388,7 +395,7 @@ export default function Home() {
     }
   }
 
-  const fetchWithTimeout = async (url: string, options: RequestInit, ms: number) => {
+  const fetchWithTimeout = useCallback(async (url: string, options: RequestInit = {}, ms = 15000) => {
     const controller = new AbortController()
     const t = setTimeout(() => controller.abort(), ms)
     try {
@@ -396,7 +403,63 @@ export default function Home() {
     } finally {
       clearTimeout(t)
     }
-  }
+  }, [])
+
+  // Freeze guard: never allow isGlobalProcessing overlay to trap the user forever on stalled mobile networks
+  useEffect(() => {
+    if (!isGlobalProcessing) {
+      setShowProcessingEscape(false)
+      return
+    }
+    const escapeTimer = setTimeout(() => setShowProcessingEscape(true), 6000)
+    const hardReleaseTimer = setTimeout(() => {
+      setIsGlobalProcessing(false)
+      setShowProcessingEscape(false)
+      Toast.fire({ title: 'การเชื่อมต่อใช้เวลานานเกินกำหนด กรุณาลองใหม่อีกครั้ง' })
+    }, 22000)
+    return () => {
+      clearTimeout(escapeTimer)
+      clearTimeout(hardReleaseTimer)
+    }
+  }, [isGlobalProcessing])
+
+  // Defensive scroll/body unlock when modals close so iOS/Android WebKit never stays frozen after SweetAlert2/Modal
+  useEffect(() => {
+    const anyReactModalOpen =
+      isCheckInModalOpen ||
+      isSignOutModalOpen ||
+      isAddMemberModalOpen ||
+      isMemberManagerOpen ||
+      isCourtManagerOpen ||
+      isGuideModalOpen ||
+      isShareModalOpen ||
+      isMoodPickerOpen ||
+      isAdminModalOpen ||
+      showStaleSessionModal
+
+    if (!anyReactModalOpen && !isGlobalProcessing && !Swal.isVisible()) {
+      if (document.body.style.overflow === 'hidden') {
+        document.body.style.overflow = ''
+      }
+      if (document.documentElement.style.overflow === 'hidden') {
+        document.documentElement.style.overflow = ''
+      }
+      document.body.classList.remove('swal2-shown', 'swal2-height-auto')
+      document.documentElement.classList.remove('swal2-shown', 'swal2-height-auto')
+    }
+  }, [
+    isCheckInModalOpen,
+    isSignOutModalOpen,
+    isAddMemberModalOpen,
+    isMemberManagerOpen,
+    isCourtManagerOpen,
+    isGuideModalOpen,
+    isShareModalOpen,
+    isMoodPickerOpen,
+    isAdminModalOpen,
+    showStaleSessionModal,
+    isGlobalProcessing,
+  ])
 
   const persistNotifyHistory = useCallback(
     (
@@ -469,7 +532,7 @@ export default function Home() {
         const headers: HeadersInit | undefined = forceClearCache
           ? { 'Cache-Control': 'no-cache, no-store, must-revalidate', Pragma: 'no-cache' }
           : undefined
-        const res = await fetch('/api/state', { cache: 'no-store', headers })
+        const res = await fetchWithTimeout('/api/state', { cache: 'no-store', headers }, 12000)
         const d = await res.json().catch(() => ({}))
 
         if (seq !== refreshSeqRef.current) return
@@ -491,6 +554,7 @@ export default function Home() {
         if (d.playStartTime) setPlayStartTime(d.playStartTime)
         if (d.playEndTime) setPlayEndTime(d.playEndTime)
         if (d.matchMode) setMatchMode(d.matchMode)
+        if (d.matchRules) setMatchRules(d.matchRules)
 
         const notifyVal =
           d.enableNotify !== undefined ? d.enableNotify === 'true' || d.enableNotify === true : true
@@ -517,7 +581,7 @@ export default function Home() {
         refreshInFlightRef.current = null
       }
     }
-  }, [])
+  }, [fetchWithTimeout])
 
   const scheduleRefresh = useCallback(() => {
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current)
@@ -1067,11 +1131,15 @@ export default function Home() {
   const saveConfigKey = async (key: string, value: string, successMsg?: string) => {
     setIsGlobalProcessing(true)
     try {
-      const res = await fetch('/api/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'set', key, value }),
-      })
+      const res = await fetchWithTimeout(
+        '/api/config',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'set', key, value }),
+        },
+        15000
+      )
       const data = await res.json().catch(() => ({}))
       if (!res.ok || data?.ok === false) {
         Toast.fire({ title: data?.message || 'บันทึกการตั้งค่าไม่สำเร็จ (ตรวจสอบสิทธิ์แอดมิน)' })
@@ -1081,7 +1149,7 @@ export default function Home() {
       if (successMsg) Toast.fire({ title: successMsg })
       return data
     } catch {
-      Toast.fire({ title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ' })
+      Toast.fire({ title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จหรือใช้เวลานานเกินไป' })
       return null
     } finally {
       setIsGlobalProcessing(false)
@@ -1210,6 +1278,12 @@ export default function Home() {
     await saveConfigKey('MatchMode', mode, `เปลี่ยนโหมดจัดคิวเป็น ${mode} แล้ว`)
   }
 
+  const updateMatchRules = async (nextRules: MatchRules) => {
+    setMatchRules(nextRules)
+    if (!admin) return
+    await saveConfigKey('MatchRules', JSON.stringify(nextRules), 'อัปเดตเงื่อนไขจัดคิวแล้ว')
+  }
+
   const savePlayTime = async () => {
     if (!admin) return
     setIsGlobalProcessing(true)
@@ -1240,11 +1314,15 @@ export default function Home() {
     if (!admin) return
     setIsGlobalProcessing(true)
     try {
-      const res = await fetch('/api/match', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: matchMode }),
-      })
+      const res = await fetchWithTimeout(
+        '/api/match',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: matchMode }),
+        },
+        15000
+      )
       const data = await res.json().catch(() => ({}))
       if (!res.ok || data?.status === 'error') {
         Toast.fire({ title: data?.message || 'ไม่สามารถปล่อยคิวอัตโนมัติได้' })
@@ -1253,7 +1331,7 @@ export default function Home() {
       await refresh(false, true)
       Toast.fire({ title: data?.message || 'ดำเนินการเรียบร้อย' })
     } catch {
-      Toast.fire({ title: 'เกิดข้อผิดพลาดระหว่างเชื่อมต่อ' })
+      Toast.fire({ title: 'เกิดข้อผิดพลาดระหว่างเชื่อมต่อหรือหมดเวลา' })
     } finally {
       setIsGlobalProcessing(false)
     }
@@ -1267,11 +1345,15 @@ export default function Home() {
     }
     setIsSavingMood(true)
     try {
-      const res = await fetch('/api/mood', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ playerId: myProfile.id, emoji, label }),
-      })
+      const res = await fetchWithTimeout(
+        '/api/mood',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ playerId: myProfile.id, emoji, label }),
+        },
+        12000
+      )
       const data = await res.json().catch(() => ({}))
       if (!res.ok || data?.ok === false) {
         Toast.fire({ title: data?.message || 'อัปเดตป้ายอารมณ์ไม่สำเร็จ' })
@@ -1280,7 +1362,7 @@ export default function Home() {
       await refresh(false, true)
       Toast.fire({ title: `ติดป้าย ${emoji}${label ? ` ${label}` : ''} แล้ว!` })
     } catch {
-      Toast.fire({ title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ' })
+      Toast.fire({ title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จหรือหมดเวลา' })
     } finally {
       setIsSavingMood(false)
     }
@@ -1290,11 +1372,15 @@ export default function Home() {
     if (!myProfile?.id) return
     setIsSavingMood(true)
     try {
-      const res = await fetch('/api/mood', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ playerId: myProfile.id, clear: true }),
-      })
+      const res = await fetchWithTimeout(
+        '/api/mood',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ playerId: myProfile.id, clear: true }),
+        },
+        12000
+      )
       const data = await res.json().catch(() => ({}))
       if (!res.ok || data?.ok === false) {
         Toast.fire({ title: data?.message || 'ลบป้ายอารมณ์ไม่สำเร็จ' })
@@ -1303,7 +1389,7 @@ export default function Home() {
       await refresh(false, true)
       Toast.fire({ title: 'เอาป้ายอารมณ์ออกแล้ว' })
     } catch {
-      Toast.fire({ title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ' })
+      Toast.fire({ title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จหรือหมดเวลา' })
     } finally {
       setIsSavingMood(false)
     }
@@ -2053,14 +2139,18 @@ export default function Home() {
     if (!admin || !matchData?.matchId) return
     setIsGlobalProcessing(true)
     try {
-      const res = await fetch('/api/reshuffle', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          matchId: matchData.matchId,
-          dbId: matchData.dbId ?? null,
-        }),
-      })
+      const res = await fetchWithTimeout(
+        '/api/reshuffle',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            matchId: matchData.matchId,
+            dbId: matchData.dbId ?? null,
+          }),
+        },
+        15000
+      )
       const data = await res.json().catch(() => ({}))
       if (!res.ok || data?.ok === false) {
         Toast.fire({ title: data?.message || 'สุ่มคู่ใหม่ไม่สำเร็จ' })
@@ -2096,19 +2186,23 @@ export default function Home() {
         matchData.teams[1][1].id,
       ]
 
-      const res = await fetch('/api/manual-match', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          ids,
-          court: targetCourtName || undefined,
-          manualPreviewId: matchData.dbId ?? null,
-          manualCourtName:
-            matchData.matchId && !String(matchData.matchId).startsWith('auto-')
-              ? matchData.matchId
-              : null,
-        }),
-      })
+      const res = await fetchWithTimeout(
+        '/api/manual-match',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            ids,
+            court: targetCourtName || undefined,
+            manualPreviewId: matchData.dbId ?? null,
+            manualCourtName:
+              matchData.matchId && !String(matchData.matchId).startsWith('auto-')
+                ? matchData.matchId
+                : null,
+          }),
+        },
+        15000
+      )
 
       const data = await res.json().catch(() => ({}))
       if (!res.ok || data?.status === 'error' || data?.ok === false) {
@@ -2132,11 +2226,15 @@ export default function Home() {
   const startGame = async (courtName: string) => {
     setIsGlobalProcessing(true)
     try {
-      const res = await fetch('/api/start-game', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ court: courtName }),
-      })
+      const res = await fetchWithTimeout(
+        '/api/start-game',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ court: courtName }),
+        },
+        15000
+      )
       const data = await res.json().catch(() => ({}))
       if (!res.ok || data?.ok === false) {
         Toast.fire({ title: data?.message || 'เริ่มจับเวลาไม่สำเร็จ' })
@@ -2144,6 +2242,8 @@ export default function Home() {
       }
       await refresh(false, true)
       Toast.fire({ title: 'เริ่มจับเวลาใหม่แล้ว' })
+    } catch {
+      Toast.fire({ title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ' })
     } finally {
       setIsGlobalProcessing(false)
     }
@@ -2205,6 +2305,9 @@ export default function Home() {
         break
       case 'open-add-member':
         setIsAddMemberModalOpen(true)
+        break
+      case 'open-member-manager':
+        setIsMemberManagerOpen(true)
         break
       case 'open-court-manager':
         setIsCourtManagerOpen(true)
@@ -2679,6 +2782,8 @@ export default function Home() {
     setSelectedPending,
     matchMode,
     updateMatchMode,
+    matchRules,
+    updateMatchRules,
     globalPreview,
     playStartTime,
     setPlayStartTime,
@@ -2758,6 +2863,7 @@ export default function Home() {
     openCheckIn,
     openSignOut,
     openAddMember,
+    openMemberManager: () => setIsMemberManagerOpen(true),
     openGuide: () => setIsGuideModalOpen(true),
     openShareModal: () => setIsShareModalOpen(true),
     startInteractiveTour,
@@ -3204,6 +3310,14 @@ export default function Home() {
         }}
       />
 
+      <AdminMemberManagerModal
+        isOpen={isMemberManagerOpen}
+        onClose={() => setIsMemberManagerOpen(false)}
+        onChanged={async () => {
+          await refresh(false, true)
+        }}
+      />
+
       <AppGuideModal
         isOpen={isGuideModalOpen}
         onClose={() => setIsGuideModalOpen(false)}
@@ -3247,12 +3361,24 @@ export default function Home() {
 
       {/* Global Processing Overlay */}
       {isGlobalProcessing && (
-        <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/35 backdrop-blur-[3px] transition-all duration-200">
-          <div className="bg-white dark:bg-slate-900 px-7 py-6 rounded-3xl shadow-2xl flex flex-col items-center gap-3.5 border border-blue-100 dark:border-slate-800 animate-in zoom-in-95">
+        <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/35 backdrop-blur-[3px] transition-all duration-200 px-4">
+          <div className="bg-white dark:bg-slate-900 px-7 py-6 rounded-3xl shadow-2xl flex flex-col items-center gap-3.5 border border-blue-100 dark:border-slate-800 animate-in zoom-in-95 max-w-xs w-full text-center">
             <div className="w-11 h-11 border-[3.5px] border-blue-100 dark:border-slate-800 border-t-blue-600 dark:border-t-sky-400 rounded-full animate-spin" />
             <span className="text-xs font-bold text-slate-700 dark:text-slate-200 tracking-wide">
               กำลังดำเนินการ...
             </span>
+            {showProcessingEscape && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsGlobalProcessing(false)
+                  setShowProcessingEscape(false)
+                }}
+                className="mt-1 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition active:scale-95"
+              >
+                ยกเลิกการรอ (ปิดหน้าต่างโหลด)
+              </button>
+            )}
           </div>
         </div>
       )}

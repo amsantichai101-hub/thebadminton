@@ -1,29 +1,85 @@
 export type MatchMode =
-  | 'smart'
   | 'balanced'
-  | 'fair-play'
   | 'similar-skill'
-  | 'skill-zones'
   | 'skill-gap'
-  | 'remix'
   | 'random'
   | 'manual';
 
 export const VALID_MATCH_MODES: readonly MatchMode[] = [
-  'smart',
   'balanced',
-  'fair-play',
   'similar-skill',
-  'skill-zones',
   'skill-gap',
-  'remix',
   'random',
   'manual',
 ] as const;
 
+export type MatchRules = {
+  /** มาก่อนได้เล่นก่อน (นับเวลาหลังอนุมัติเข้าคิว) */
+  fifoFirst: boolean;
+  /** เกลี่ยจำนวนเกมวันนี้ให้เท่ากัน (ดันคนเล่นน้อยกว่าลงก่อน) */
+  equalGames: boolean;
+  /** กันคู่หูซ้ำและกลุ่ม 4 คนซ้ำภายในวันนี้ */
+  noRepeatToday: boolean;
+  /** คุมระดับฝีมือในแมตช์ห่างกันไม่เกิน 1 เลเวล */
+  strictSkillDiff1: boolean;
+  /** แยกโซนฝีมือ (มือใหม่ Lv1-2.5 / มือกลาง-ตึง Lv3-5) */
+  splitSkillZones: boolean;
+  /** เน้นสลับหน้าใหม่ทั้งวัน (เลี่ยงคู่หูและคู่แข่งซ้ำเข้มข้น 3 เท่า) */
+  freshPeers: boolean;
+};
+
+export const DEFAULT_MATCH_RULES: MatchRules = {
+  fifoFirst: true,
+  equalGames: true,
+  noRepeatToday: true,
+  strictSkillDiff1: false,
+  splitSkillZones: false,
+  freshPeers: false,
+};
+
+export function parseMatchRules(
+  raw?: string | Partial<MatchRules> | null,
+  legacyModeHint?: string | null
+): MatchRules {
+  const base: MatchRules = { ...DEFAULT_MATCH_RULES };
+  const legacy = String(legacyModeHint || '').trim().toLowerCase();
+  if (!raw) {
+    if (legacy === 'skill-zones') base.splitSkillZones = true;
+    if (legacy === 'remix') base.freshPeers = true;
+    return base;
+  }
+  try {
+    const obj =
+      typeof raw === 'string'
+        ? (JSON.parse(raw) as Record<string, unknown>)
+        : (raw as Record<string, unknown>);
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return base;
+    return {
+      fifoFirst: typeof obj.fifoFirst === 'boolean' ? obj.fifoFirst : base.fifoFirst,
+      equalGames: typeof obj.equalGames === 'boolean' ? obj.equalGames : base.equalGames,
+      noRepeatToday:
+        typeof obj.noRepeatToday === 'boolean' ? obj.noRepeatToday : base.noRepeatToday,
+      strictSkillDiff1:
+        typeof obj.strictSkillDiff1 === 'boolean' ? obj.strictSkillDiff1 : base.strictSkillDiff1,
+      splitSkillZones:
+        typeof obj.splitSkillZones === 'boolean' ? obj.splitSkillZones : base.splitSkillZones,
+      freshPeers: typeof obj.freshPeers === 'boolean' ? obj.freshPeers : base.freshPeers,
+    };
+  } catch {
+    return base;
+  }
+}
+
 export function normalizeMatchMode(raw?: string | null): MatchMode {
-  const val = String(raw || '').trim().toLowerCase() as MatchMode;
-  return (VALID_MATCH_MODES as readonly string[]).includes(val) ? val : 'smart';
+  const val = String(raw || '').trim().toLowerCase();
+  if ((VALID_MATCH_MODES as readonly string[]).includes(val)) {
+    return val as MatchMode;
+  }
+  // Backward-compatible mapping for legacy modes merged into Core Modes + MatchRules
+  if (val === 'smart' || val === 'fair-play' || val === 'skill-zones' || val === 'remix') {
+    return 'balanced';
+  }
+  return 'balanced';
 }
 
 export type WaitingPlayer = {
@@ -123,6 +179,7 @@ export type AppState = {
   sessionStartIso?: string | null;
   sessionEndIso?: string | null;
   matchMode: MatchMode;
+  matchRules: MatchRules;
   courtCount: number;
   avgMatchDuration: number;
   isAdmin: boolean;
@@ -146,4 +203,22 @@ export type ManualPreviewRow = {
   p4_id: string;
   is_manual?: boolean;
   created_at?: string;
+};
+
+export type ManagedMember = {
+  id: string;
+  name: string;
+  skill: number;
+  type: 'Emp' | 'Guest';
+  lastSeen: string | null;
+  totalVisits: number;
+  activeStatus: 'playing' | 'waiting' | 'pending' | null;
+  activeCourt?: string;
+  mood: PlayerMood | null;
+};
+
+export type DuplicateGroup = {
+  key: string;
+  reason: 'exact_name' | 'similar_name';
+  members: ManagedMember[];
 };

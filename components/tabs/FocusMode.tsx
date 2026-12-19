@@ -35,13 +35,9 @@ const Toast = Swal.mixin({
 });
 
 const MODE_LABELS: Record<string, string> = {
-  smart: 'Smart',
   balanced: 'Balanced',
-  'fair-play': 'Fair Play',
   'similar-skill': 'Similar',
-  'skill-zones': 'Skill Zones',
   'skill-gap': 'Skill Gap',
-  remix: 'Remix',
   random: 'Random',
   manual: 'Manual',
 };
@@ -250,7 +246,7 @@ export default function FocusMode(props: any) {
                 {activeCount}/{totalCourts} สนาม
               </span>
               <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                โหมด {MODE_LABELS[state?.matchMode || 'smart'] || 'Smart'}
+                โหมด {MODE_LABELS[state?.matchMode || 'balanced'] || 'Balanced'}
               </span>
               {kioskAwake && (
                 <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">

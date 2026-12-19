@@ -87,8 +87,10 @@ export default function AdminAddMemberModal({
     setAddedCount(0);
 
     let cancelled = false;
+    const controller = new AbortController();
+    const abortTimer = setTimeout(() => controller.abort(), 12000);
     setLoadingRegistry(true);
-    fetch('/api/player', { cache: 'no-store' })
+    fetch('/api/player', { cache: 'no-store', signal: controller.signal })
       .then((res) => res.json().catch(() => ({})))
       .then((data) => {
         if (cancelled) return;
@@ -107,12 +109,14 @@ export default function AdminAddMemberModal({
         if (!cancelled) setRegistry([]);
       })
       .finally(() => {
+        clearTimeout(abortTimer);
         if (!cancelled) setLoadingRegistry(false);
       });
 
-    setTimeout(() => searchInputRef.current?.focus(), 80);
     return () => {
       cancelled = true;
+      clearTimeout(abortTimer);
+      controller.abort();
     };
   }, [isOpen]);
 

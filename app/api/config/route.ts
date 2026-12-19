@@ -19,7 +19,12 @@ import {
   isValidHHMM,
   resolveScheduledActivateIso,
 } from '@/lib/time';
-import { VALID_MATCH_MODES, type ScheduledCourt } from '@/lib/types';
+import {
+  normalizeMatchMode,
+  parseMatchRules,
+  VALID_MATCH_MODES,
+  type ScheduledCourt,
+} from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -33,6 +38,7 @@ const ALLOWED_CONFIG_KEYS = new Set<string>([
   'PlayStartTime',
   'PlayEndTime',
   'MatchMode',
+  'MatchRules',
   'AutoApprove',
   'EnforcePlayTime',
   'AutoSessionSchedule',
@@ -311,13 +317,21 @@ export async function POST(req: Request) {
           );
         }
       } else if (key === 'MatchMode') {
-        normalizedValue = normalizedValue.toLowerCase();
-        if (!(VALID_MATCH_MODES as readonly string[]).includes(normalizedValue)) {
+        const lower = normalizedValue.toLowerCase();
+        if (!(VALID_MATCH_MODES as readonly string[]).includes(lower)) {
           return NextResponse.json(
-            { ok: false, error: 'INVALID_MATCH_MODE', message: `โหมดจัดคิวไม่ถูกต้อง: ${normalizedValue}` },
+            { ok: false, error: 'INVALID_MATCH_MODE', message: `โหมดจัดคิวไม่ถูกต้อง: ${lower}` },
             { status: 400 }
           );
         }
+        normalizedValue = normalizeMatchMode(lower);
+      } else if (key === 'MatchRules') {
+        const rawObj =
+          typeof body?.value === 'object' && body.value !== null
+            ? body.value
+            : normalizedValue;
+        const parsedRules = parseMatchRules(rawObj);
+        normalizedValue = JSON.stringify(parsedRules);
       } else if (key === 'PlayStartTime' || key === 'PlayEndTime') {
         if (!isValidHHMM(normalizedValue)) {
           return NextResponse.json(
